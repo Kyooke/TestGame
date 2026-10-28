@@ -98,6 +98,7 @@
     </ClCompile>
     <ClCompile Include="PlayScene.cpp" />
     <ClCompile Include="Floor.cpp" />
+    <ClCompile Include="Player.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Engine\BoxCollider.h">
@@ -172,6 +173,9 @@
     </ClInclude>
     <ClInclude Include="PlayScene.h" />
     <ClInclude Include="Floor.h">
+      <Filter>リソース ファイル</Filter>
+    </ClInclude>
+    <ClInclude Include="Player.h">
       <Filter>リソース ファイル</Filter>
     </ClInclude>
   </ItemGroup>

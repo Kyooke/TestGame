@@ -138,37 +138,65 @@ void FbxParts::InitMaterial(fbxsdk::FbxNode * pNode)
 
 	for (DWORD i = 0; i < materialCount_; i++)
 	{
-		ZeroMemory(&pMaterial_[i], sizeof(pMaterial_[i]));
 
-		// フォンシェーディングを想定したマテリアルバッファの抽出
-		FbxSurfaceMaterial* pMaterial = pNode->GetMaterial(i);
-		FbxSurfacePhong* pPhong = (FbxSurfacePhong*)pMaterial;
-
-		// 環境光＆拡散反射光＆鏡面反射光の反射成分値を取得
-		FbxDouble3  ambient = FbxDouble3(0, 0, 0);
-		FbxDouble3  diffuse = FbxDouble3(0, 0, 0);
-		FbxDouble3  specular = FbxDouble3(0, 0, 0);
-		ambient = pPhong->Ambient;
-		diffuse = pPhong->Diffuse;
-
-
-
-		// 環境光＆拡散反射光＆鏡面反射光の反射成分値をマテリアルバッファにコピー
-		pMaterial_[i].ambient = XMFLOAT4((float)ambient[0], (float)ambient[1], (float)ambient[2], 1.0f);
-		pMaterial_[i].diffuse = XMFLOAT4((float)diffuse[0], (float)diffuse[1], (float)diffuse[2], 1.0f);
-		pMaterial_[i].specular = XMFLOAT4(0, 0, 0, 0);
-		pMaterial_[i].shininess = 0;
-
-
-		if (pMaterial->GetClassId().Is(FbxSurfacePhong::ClassId))
+		for (DWORD i = 0; i < materialCount_; i++)
 		{
-			specular = pPhong->Specular;
-			pMaterial_[i].specular = XMFLOAT4((float)specular[0], (float)specular[1], (float)specular[2], 1.0f);
-			pMaterial_[i].shininess = (float)pPhong->Shininess;
+			ZeroMemory(&pMaterial_[i], sizeof(pMaterial_[i]));
+
+			FbxSurfaceMaterial* pMaterial = pNode->GetMaterial(i);
+
+			// マテリアルが取得できなかった場合
+			if (pMaterial == nullptr)
+			{
+				pMaterial_[i].ambient = XMFLOAT4(0, 0, 0, 1);
+				pMaterial_[i].diffuse = XMFLOAT4(1, 1, 1, 1);
+				pMaterial_[i].specular = XMFLOAT4(0, 0, 0, 0);
+				pMaterial_[i].shininess = 0;
+				pMaterial_[i].pTexture = nullptr;
+				continue;
+			}
+
+			FbxDouble3 ambient(0, 0, 0);
+			FbxDouble3 diffuse(0.8, 0.8, 0.8);
+			FbxDouble3 specular(0, 0, 0);
+			double shininess = 0.0;
+
+			// Lambert系の基本的なマテリアル情報を取得
+			FbxSurfaceLambert* pLambert =
+				FbxCast<FbxSurfaceLambert>(pMaterial);
+
+			if (pLambert != nullptr)
+			{
+				ambient = pLambert->Ambient;
+				diffuse = pLambert->Diffuse;
+			}
+
+			// Phong系なら鏡面反射成分も取得
+			FbxSurfacePhong* pPhong =
+				FbxCast<FbxSurfacePhong>(pMaterial);
+
+			if (pPhong != nullptr)
+			{
+				specular = pPhong->Specular;
+				shininess = pPhong->Shininess;
+			}
+
+			pMaterial_[i].ambient = XMFLOAT4(
+				(float)ambient[0], (float)ambient[1],
+				(float)ambient[2], 1.0f);
+
+			pMaterial_[i].diffuse = XMFLOAT4(
+				(float)diffuse[0], (float)diffuse[1],
+				(float)diffuse[2], 1.0f);
+
+			pMaterial_[i].specular = XMFLOAT4(
+				(float)specular[0], (float)specular[1],
+				(float)specular[2], 1.0f);
+
+			pMaterial_[i].shininess = (float)shininess;
+
+			InitTexture(pMaterial, i);
 		}
-
-
-		InitTexture(pMaterial, i);
 
 	}
 

@@ -2,33 +2,20 @@
 #include "Engine/GameObject.h"
 #include <vector>
 
-//テストシーンを管理するクラス
 class Floor : public GameObject
 {
 public:
-	//コンストラクタ
-	//引数：parent  親オブジェクト（SceneManager）
-	Floor(GameObject* parent);
+    Floor(GameObject* parent);
 
-	std::vector<std::vector<int>>GetMapData() { return mapData_; }
-	//初期化
-	void Initialize() override;
+    void Initialize() override;
+    void Update() override;
+    void Draw() override;
+    void Release() override;
+    bool IsFloorAt(float x, float z);
 
-	//更新
-	void Update() override;
-
-	//描画
-	void Draw() override;
-
-	//開放
-	void Release() override;
 private:
-	std::vector<std::vector<int>>mapData_;
-	std::vector<std::vector<int>>mapObj_;
-
-	int hFloor_;
-	int mapWidth_;
-	int mapHeight_;
-
-
+    int hFloor_;
+    int mapWidth_, mapHeight_;
+    std::vector<std::vector<int>> mapData_;
+    std::vector<Transform> floorTransforms_;
 };

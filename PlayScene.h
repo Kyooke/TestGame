@@ -1,5 +1,9 @@
 #pragma once
 #include "Engine\\GameObject.h"
+
+class Floor;
+class Player;
+
 class PlayScene :
     public GameObject
 {
@@ -20,5 +24,7 @@ public:
 	//ŠJ•ú
 	void Release() override;
 private:
+	Floor* pFloor_;
+	Player* pPlayer_;
 };
 

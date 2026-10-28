@@ -1,12 +1,18 @@
 #include "PlayScene.h"
 #include "Floor.h"
+#include "Player.h"
+
 PlayScene::PlayScene(GameObject* parent)
+    : pFloor_(nullptr), pPlayer_(nullptr)
 {
 }
 
 void PlayScene::Initialize()
 {
-	Instantiate<Floor>(this);
+    pFloor_ = Instantiate<Floor>(this);
+    pPlayer_ = Instantiate<Player>(this);
+
+    pPlayer_->SetFloor(pFloor_);
 }
 
 void PlayScene::Update()
