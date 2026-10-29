@@ -10,7 +10,7 @@ Player::Player(GameObject* parent)
 
 void Player::Initialize()
 {
-	hPlayer_ = Model::Load("Player.fbx");
+	hPlayer_ = Model::Load("Player_2d.fbx");
 	transform_.position_.y = +1.0f;
    // transform_.scale_ = XMFLOAT3(0.5f, 0.5f, 0.5f);
 }
