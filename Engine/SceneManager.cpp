@@ -17,9 +17,9 @@ SceneManager::SceneManager(GameObject * parent)
 void SceneManager::Initialize()
 {
 	//最初のシーンを準備
-	currentSceneID_ = SCENE_ID_TEST;
+	currentSceneID_ = SCENE_ID_PLAY;
 	nextSceneID_ = currentSceneID_;
-	Instantiate<TestScene>(this); //クラスを指定してオブジェクトを作る関数
+	Instantiate<PlayScene>(this); //クラスを指定してオブジェクトを作る関数
 }
 
 //更新

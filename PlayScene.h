@@ -1,24 +1,23 @@
 #pragma once
-#include "Engine\\GameObject.h"
-class PlayScene :
-    public GameObject
+
+#include "Engine/GameObject.h"
+
+class Floor;
+class Player;
+class Enemy;
+
+class PlayScene : public GameObject
 {
 public:
-	//コンストラクタ
-	//引数：parent  親オブジェクト（SceneManager）
-	PlayScene(GameObject* parent);
+    PlayScene(GameObject* parent);
 
-	//初期化
-	void Initialize() override;
+    void Initialize() override;
+    void Update() override;
+    void Draw() override;
+    void Release() override;
 
-	//更新
-	void Update() override;
-
-	//描画
-	void Draw() override;
-
-	//開放
-	void Release() override;
 private:
+    Floor* pFloor_;
+    Player* pPlayer_;
+    Enemy* pEnemy_;
 };
-

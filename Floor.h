@@ -1,34 +1,28 @@
 #pragma once
+
 #include "Engine/GameObject.h"
+#include "Engine/Transform.h"
+
 #include <vector>
 
-//テストシーンを管理するクラス
 class Floor : public GameObject
 {
 public:
-	//コンストラクタ
-	//引数：parent  親オブジェクト（SceneManager）
-	Floor(GameObject* parent);
+    Floor(GameObject* parent);
 
-	std::vector<std::vector<int>>GetMapData() { return mapData_; }
-	//初期化
-	void Initialize() override;
+    void Initialize() override;
+    void Update() override;
+    void Draw() override;
+    void Release() override;
 
-	//更新
-	void Update() override;
+    bool IsFloorAt(float x, float z);
 
-	//描画
-	void Draw() override;
-
-	//開放
-	void Release() override;
 private:
-	std::vector<std::vector<int>>mapData_;
-	std::vector<std::vector<int>>mapObj_;
+    int hFloor_;
 
-	int hFloor_;
-	int mapWidth_;
-	int mapHeight_;
+    int mapWidth_;
+    int mapHeight_;
 
-
+    std::vector<std::vector<int>> mapData_;
+    std::vector<Transform> floorTransforms_;
 };

@@ -12,7 +12,6 @@ TestScene::TestScene(GameObject * parent)
 //‰Šú‰»
 void TestScene::Initialize()
 {
-	hTitlePic_ = Image::Load("Title4.png");
 	assert(hTitlePic_ >= 0);
 }
 
