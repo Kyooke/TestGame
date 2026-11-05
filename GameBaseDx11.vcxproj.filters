@@ -99,7 +99,6 @@
     <ClCompile Include="PlayScene.cpp" />
     <ClCompile Include="Floor.cpp" />
     <ClCompile Include="Player.cpp" />
-    <ClCompile Include="Enemy.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Engine\BoxCollider.h">
@@ -176,8 +175,9 @@
     <ClInclude Include="Floor.h">
       <Filter>リソース ファイル</Filter>
     </ClInclude>
-    <ClInclude Include="Player.h" />
-    <ClInclude Include="Enemy.h" />
+    <ClInclude Include="Player.h">
+      <Filter>リソース ファイル</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <FxCompile Include="Assets\Shader\Simple2D.hlsl">

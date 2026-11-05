@@ -1,30 +1,22 @@
 #pragma once
 
 #include "Engine/GameObject.h"
-#include "Engine/Model.h"
+#include <vector>
 
 class Floor;
 
 class Player : public GameObject
 {
 public:
-    Player(GameObject* parent);
+	Player(GameObject* parent);
 
-    void Initialize() override;
-    void Update() override;
-    void Draw() override;
-    void Release() override;
-
-    void SetFloor(Floor* floor)
-    {
-        pFloor_ = floor;
-    }
-    void SetPosition(XMFLOAT3 position)
-    {
-        position_ = position;
-	}
+	void Initialize() override;
+	void Update() override;
+	void Draw() override;
+	void Release() override;
+	void SetFloor(Floor* floor) { pFloor_ = floor; }
 private:
-    int hPlayer_ = -1;
-    Floor* pFloor_;
+	int hPlayer_;                          // モデルハンドル
+	Floor* pFloor_;
     XMFLOAT3 position_;
 };

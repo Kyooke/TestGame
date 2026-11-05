@@ -1,12 +1,11 @@
 #pragma once
-
-#include "Engine/GameObject.h"
+#include "Engine\\GameObject.h"
 
 class Floor;
 class Player;
-class Enemy;
 
-class PlayScene : public GameObject
+class PlayScene :
+    public GameObject
 {
 public:
     PlayScene(GameObject* parent);
@@ -17,7 +16,7 @@ public:
     void Release() override;
 
 private:
-    Floor* pFloor_;
-    Player* pPlayer_;
-    Enemy* pEnemy_;
+	Floor* pFloor_;
+	Player* pPlayer_;
 };
+

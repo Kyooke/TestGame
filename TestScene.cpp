@@ -12,7 +12,6 @@ TestScene::TestScene(GameObject * parent)
 //‰Šú‰»
 void TestScene::Initialize()
 {
-	assert(hTitlePic_ >= 0);
 }
 
 //XV

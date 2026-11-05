@@ -14,15 +14,11 @@ public:
     void Update() override;
     void Draw() override;
     void Release() override;
-
     bool IsFloorAt(float x, float z);
 
 private:
     int hFloor_;
-
-    int mapWidth_;
-    int mapHeight_;
-
+    int mapWidth_, mapHeight_;
     std::vector<std::vector<int>> mapData_;
     std::vector<Transform> floorTransforms_;
 };
