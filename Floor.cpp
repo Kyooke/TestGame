@@ -59,3 +59,8 @@ void Floor::Draw()
 void Floor::Release()
 {
 }
+
+bool Floor::IsFloorAt(float x, float z)
+{
+	return false;
+}

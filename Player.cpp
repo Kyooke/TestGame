@@ -1,6 +1,9 @@
 #include "Player.h"
 #include "Floor.h"
 
+#include "Engine/Input.h"
+#include "Engine/Model.h"
+
 Player::Player(GameObject* parent)
 	: GameObject(parent, "Player"), pFloor_(nullptr)
 {
@@ -23,6 +26,19 @@ void Player::Update()
 
     const float halfSize = 0.25f;
 
+    {
+        transform_.position_ = nextPosition;
+    }
+
+    // Playerの四隅がすべて床の上にあるか確認
+    if (pFloor_->IsFloorAt(
+        nextPosition.x - halfSize, nextPosition.z - halfSize) &&
+        pFloor_->IsFloorAt(
+            nextPosition.x + halfSize, nextPosition.z - halfSize) &&
+        pFloor_->IsFloorAt(
+            nextPosition.x - halfSize, nextPosition.z + halfSize) &&
+        pFloor_->IsFloorAt(
+            nextPosition.x + halfSize, nextPosition.z + halfSize))
     {
         transform_.position_ = nextPosition;
     }

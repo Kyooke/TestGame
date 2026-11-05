@@ -3,6 +3,7 @@
 
 class Floor;
 class Player;
+class Enemy;
 
 class PlayScene :
     public GameObject
@@ -18,5 +19,6 @@ public:
 private:
 	Floor* pFloor_;
 	Player* pPlayer_;
+    Enemy* pEnemy_;
 };
 

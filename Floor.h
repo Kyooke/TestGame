@@ -20,5 +20,6 @@ private:
     int hFloor_;
     int mapWidth_, mapHeight_;
     std::vector<std::vector<int>> mapData_;
+    std::vector<std::vector<int>> mapObj_;
     std::vector<Transform> floorTransforms_;
 };

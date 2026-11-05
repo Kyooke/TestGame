@@ -14,7 +14,7 @@ namespace
 	int  dire = 4;// 移動方向の数
 }
 Enemy::Enemy(GameObject* parent)
-    : GameObject(parent, "Enemy"), pFloor_(nullptr)
+    : GameObject(parent, "Enemy"), pFloor_(nullptr),pPlayer_(nullptr)
 {
 }
 
@@ -63,7 +63,7 @@ void Enemy::Update()
             {
                 nextPosition.z += MOVE_SPEED;
             }
-            if (pPos.z < position.z)
+            else
             {
                 nextPosition.z -= MOVE_SPEED;
             }
@@ -78,7 +78,7 @@ void Enemy::Update()
             {
                 nextPosition.z += MOVE_SPEED;
             }
-            if (pPos.z < position.z)
+            else
             {
                 nextPosition.z -= MOVE_SPEED;
             }
@@ -93,7 +93,7 @@ void Enemy::Update()
             {
                 nextPosition.x += MOVE_SPEED;
             }
-            if (pPos.x > position.x)
+            else
             {
                 nextPosition.x -= MOVE_SPEED;
             }
@@ -108,7 +108,7 @@ void Enemy::Update()
             {
                 nextPosition.x += MOVE_SPEED;
             }
-            if (pPos.x < position.x)
+            else
             {
                 nextPosition.x -= MOVE_SPEED;
             }
