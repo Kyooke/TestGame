@@ -41,9 +41,9 @@ void Floor::Update()
 
 void Floor::Draw()
 {
-	for (int j = 0;j < 10;j++)
+	for (int j = 0;j < mapHeight_;j++)
 	{
-		for (int i = 0;i < 10;i++)
+		for (int i = 0;i < mapWidth_;i++)
 		{
 			if (mapData_[j][i] == 1)
 			{

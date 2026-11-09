@@ -37,5 +37,7 @@ private:
     Floor* pFloor_;
 	Player* pPlayer_;
     int dir_;
+    int Timer = 0;
 	XMFLOAT3 position;
+    Direction dir;
 };

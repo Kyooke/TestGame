@@ -10,8 +10,8 @@
 namespace
 {
 	const float MOVE_SPEED = 0.05f; // 移動速度
-	const float Timer = 3.0f; // 移動方向を変えるまでの時間
-	int  dire = 4;// 移動方向の数
+	const float DIR_TIME = 3.0f; // 移動方向を変えるまでの時間
+	const int  DIR_MAX = 4;// 移動方向の数
 }
 Enemy::Enemy(GameObject* parent)
     : GameObject(parent, "Enemy"), pFloor_(nullptr),pPlayer_(nullptr)
@@ -24,16 +24,21 @@ void Enemy::Initialize()
 
     transform_.position_.y = 1.0f;
     transform_.scale_ = { 0.5f,0.5f,0.5f };
+     Timer = 0;
 }
 
 void Enemy::Update()
 {
+   
     XMFLOAT3 nextPosition = transform_.position_;
+    Timer++;
+    if (Timer == DIR_TIME)
+    {
+       dir = GetRandDir();
+       Timer = 0;
+    };
 
-    GetRandDir();
-
-
-    switch (GetRandDir())
+    switch (dir)
     {
         case Direction::RIGHT:
             nextPosition.x += MOVE_SPEED; // 右に移動
@@ -48,18 +53,19 @@ void Enemy::Update()
             nextPosition.z-= MOVE_SPEED; // 下に移動
             break;
     }
-    XMFLOAT3 pPos;
+	XMFLOAT3 pPos = { 0.0f,0.0f, 0.0f };
+
     if (pPlayer_ != nullptr)
     {
         pPos = pPlayer_->GetPosition();
     }
-    if (GetRandDir()==Direction::RIGHT)
+    if (dir==Direction::RIGHT)
     {
-        if (pPos.x > position.x)
+        if (pPos.x > transform_.position_.x)
         {
 			nextPosition.x += MOVE_SPEED;
 
-            if (pPos.z > position.z)
+            if (pPos.z > transform_.position_.z)
             {
                 nextPosition.z += MOVE_SPEED;
             }
@@ -69,12 +75,12 @@ void Enemy::Update()
             }
         }
     }
-    if (GetRandDir() == Direction::LEFT)
+    if (dir == Direction::LEFT)
     {
-        if (pPos.x < position.x)
+        if (pPos.x < transform_.position_.x)
         {
             nextPosition.x -= MOVE_SPEED;
-            if (pPos.z > position.z)
+            if (pPos.z > transform_.position_.z)
             {
                 nextPosition.z += MOVE_SPEED;
             }
@@ -84,12 +90,12 @@ void Enemy::Update()
             }
         }
     }
-    if (GetRandDir() == Direction::UP)
+    if (dir == Direction::UP)
     {
         if (pPos.z > position.z)
         {
             nextPosition.z += MOVE_SPEED;
-            if (pPos.x > position.x)
+            if (pPos.x > transform_.position_.x)
             {
                 nextPosition.x += MOVE_SPEED;
             }
@@ -99,12 +105,12 @@ void Enemy::Update()
             }
         }
     }
-    if (GetRandDir() == Direction::DOWN)
+    if (dir == Direction::DOWN)
     {
-        if (pPos.z < position.z)
+        if (pPos.z < transform_.position_.z)
         {
             nextPosition.z -= MOVE_SPEED;
-            if (pPos.x > position.x)
+            if (pPos.x > transform_.position_.x)
             {
                 nextPosition.x += MOVE_SPEED;
             }
@@ -152,7 +158,7 @@ Direction Enemy::GetRandDir()
     std::srand(static_cast<unsigned int>(std::time(nullptr)));
 
     // 0から9までのランダムな整数を表示
-    int r = std::rand() % 4;
+    int r = std::rand() % DIR_MAX;
 
     switch (r)
     {
