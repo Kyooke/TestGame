@@ -62,5 +62,14 @@ void Floor::Release()
 
 bool Floor::IsFloorAt(float x, float z)
 {
-	return false;
+	int mapX = static_cast<int>(std::round(x));
+	int mapZ = static_cast<int>(std::round(z));
+
+	if (mapX < 0 || mapX >= mapWidth_ ||
+		mapZ < 0 || mapZ >= mapHeight_)
+	{
+		return false;
+	}
+
+	return mapData_[mapZ][mapX] == 1;
 }

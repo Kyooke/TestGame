@@ -12,6 +12,8 @@ Player::Player(GameObject* parent)
 void Player::Initialize()
 {
 	transform_.position_.y = 1.0f;
+    transform_.position_.x = 1.0f;
+    transform_.position_.z = 1.0f;
     hPlayer_ = Model::Load("Player_2.fbx");
 }
 
