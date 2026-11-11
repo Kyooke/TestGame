@@ -2,6 +2,11 @@
 
 #include "Engine/GameObject.h"
 #include "Engine/Model.h"
+#include "BehaviorTree.h"
+#include "AStar.h"
+
+#include <memory>
+#include <vector>
 
 class Floor;
 class Player;
@@ -42,8 +47,16 @@ private:
     Floor* pFloor_;
 	Player* pPlayer_;
     Wall* pWall_;
-    int dir_;
     int Timer = 0;
 	XMFLOAT3 position;
     Direction dir;
+    std::unique_ptr<BehaviorTree> behaviorTree_;
+    bool CanSeePlayer();
+    NodeStatus ChasePlayer();
+    NodeStatus Patrol();
+    AStar astar_;
+    std::vector<Node> path_;
+    int pathIndex_ = 0;
+    int pathTimer_ = 0;
+
 };
