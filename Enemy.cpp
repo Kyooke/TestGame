@@ -5,7 +5,7 @@
 #include "Floor.h"
 #include <ctime>
 #include <cstdlib>
-
+#include"Wall.h"
 
 namespace
 {
@@ -20,9 +20,12 @@ Enemy::Enemy(GameObject* parent)
 
 void Enemy::Initialize()
 {
+    // 現在時刻を種として設定
+    std::srand(static_cast<unsigned int>(std::time(nullptr)));
+
     hEnemy_ = Model::Load("Enemy.fbx");
 
-    transform_.position_.y = 1.0f;
+    transform_.position_ = { 2.0f,1.0f,2.0f };
     transform_.scale_ = { 0.5f,0.5f,0.5f };
      Timer = 0;
 }
@@ -92,7 +95,7 @@ void Enemy::Update()
     }
     if (dir == Direction::UP)
     {
-        if (pPos.z > position.z)
+        if (pPos.z > transform_.position_.z)
         {
             nextPosition.z += MOVE_SPEED;
             if (pPos.x > transform_.position_.x)
@@ -121,19 +124,25 @@ void Enemy::Update()
         }
     }
 
-
+    if (pFloor_ == nullptr || pWall_ == nullptr) return;
     // Enemyの半幅（元のモデル幅1 × スケール0.5 ÷ 2）
     const float halfSize = 0.125f;
 
-    // Enemyの四隅がすべて床の上にあるか確認
-    if (pFloor_->IsFloorAt(
-        nextPosition.x - halfSize, nextPosition.z - halfSize) &&
-        pFloor_->IsFloorAt(
-            nextPosition.x + halfSize, nextPosition.z - halfSize) &&
-        pFloor_->IsFloorAt(
-            nextPosition.x - halfSize, nextPosition.z + halfSize) &&
-        pFloor_->IsFloorAt(
-            nextPosition.x + halfSize, nextPosition.z + halfSize))
+    // Playerの四隅がすべて床の上にあるか確認
+    bool isOnFloor =
+        pFloor_->IsFloorAt(nextPosition.x - halfSize, nextPosition.z - halfSize) &&
+        pFloor_->IsFloorAt(nextPosition.x + halfSize, nextPosition.z - halfSize) &&
+        pFloor_->IsFloorAt(nextPosition.x - halfSize, nextPosition.z + halfSize) &&
+        pFloor_->IsFloorAt(nextPosition.x + halfSize, nextPosition.z + halfSize);
+
+    // Playerの四隅が壁に重なっていないか確認
+    bool isWall =
+        pWall_->IsWallAt(nextPosition.x - halfSize, nextPosition.z - halfSize) ||
+        pWall_->IsWallAt(nextPosition.x + halfSize, nextPosition.z - halfSize) ||
+        pWall_->IsWallAt(nextPosition.x - halfSize, nextPosition.z + halfSize) ||
+        pWall_->IsWallAt(nextPosition.x + halfSize, nextPosition.z + halfSize);
+
+    if (isOnFloor && !isWall)
     {
         transform_.position_ = nextPosition;
     }
@@ -154,8 +163,6 @@ void Enemy::Release()
 
 Direction Enemy::GetRandDir()
 {
-    // 現在時刻を種として設定
-    std::srand(static_cast<unsigned int>(std::time(nullptr)));
 
     // 0から9までのランダムな整数を表示
     int r = std::rand() % DIR_MAX;
@@ -171,4 +178,5 @@ Direction Enemy::GetRandDir()
     case 3:
         return Direction::RIGHT;
     }
+    return Direction::UP;
 }

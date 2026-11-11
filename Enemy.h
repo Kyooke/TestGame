@@ -5,6 +5,7 @@
 
 class Floor;
 class Player;
+class Wall;
 
 enum class Direction
 {
@@ -31,11 +32,16 @@ public:
     {
         pPlayer_ = player;
 	}
+    void SetWall(Wall* wall)
+    {
+        pWall_ = wall;
+    }
     Direction GetRandDir();
 private:
     int hEnemy_ = -1;
     Floor* pFloor_;
 	Player* pPlayer_;
+    Wall* pWall_;
     int dir_;
     int Timer = 0;
 	XMFLOAT3 position;
