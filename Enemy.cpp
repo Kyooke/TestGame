@@ -13,6 +13,7 @@
 #include "ActionNode.h"
 #include <cmath>
 
+using namespace std;
 namespace
 {
     const float MOVE_SPEED = 0.05f;
@@ -28,8 +29,8 @@ Enemy::Enemy(GameObject* parent)
 
 void Enemy::Initialize()
 {
-    // 現在時刻を種として設定
-    std::srand(static_cast<unsigned int>(std::time(nullptr)));
+    // 現在時刻を基準として設定
+    srand(static_cast<unsigned int>(time(nullptr)));
 
     hEnemy_ = Model::Load("Enemy.fbx");
 
@@ -38,38 +39,38 @@ void Enemy::Initialize()
      Timer = 0;
 
      // ルートノード
-     auto root = std::make_unique<SelectorNode>();
+     auto root = make_unique<SelectorNode>();
 
      // 追跡用SequenceNode
-     auto chase = std::make_unique<SequenceNode>();
+     auto chase = make_unique<SequenceNode>();
 
      // Playerが視野内にいるか
      chase->AddChild(
-         std::make_unique<ConditionNode>(
+         make_unique<ConditionNode>(
              [this]() { return CanSeePlayer(); }
          )
      );
 
      // Playerを追跡
      chase->AddChild(
-         std::make_unique<ActionNode>(
+         make_unique<ActionNode>(
              [this]() { return ChasePlayer(); }
          )
      );
 
      // 追跡を優先
-     root->AddChild(std::move(chase));
+     root->AddChild(move(chase));
 
      // 追跡できなければ巡回
      root->AddChild(
-         std::make_unique<ActionNode>(
+         make_unique<ActionNode>(
              [this]() { return Patrol(); }
          )
      );
 
      // ビヘイビアツリーを作成
-     behaviorTree_ = std::make_unique<BehaviorTree>(
-         std::move(root)
+     behaviorTree_ = make_unique<BehaviorTree>(
+         move(root)
      );
 }
 
@@ -98,9 +99,9 @@ Direction Enemy::GetRandDir()
 {
 
     // 0から9までのランダムな整数を表示
-    int r = std::rand() % DIR_MAX;
+    int Dir_ = rand() % DIR_MAX;
 
-    switch (r)
+    switch (Dir_)
     {
     case 0:
         return Direction::UP;
@@ -198,7 +199,6 @@ bool Enemy::CanSeePlayer()
 }
 
 // Playerを追跡する処理
-
 NodeStatus Enemy::ChasePlayer()
 {
     if (pPlayer_ == nullptr ||
@@ -211,11 +211,11 @@ NodeStatus Enemy::ChasePlayer()
     XMFLOAT3 playerPos = pPlayer_->GetPosition();
 
     // 現在位置とゴール位置をマス座標に変換
-    int startX = static_cast<int>(std::round(transform_.position_.x));
-    int startZ = static_cast<int>(std::round(transform_.position_.z));
+    int startX = static_cast<int>(round(transform_.position_.x));
+    int startZ = static_cast<int>(round(transform_.position_.z));
 
-    int goalX = static_cast<int>(std::round(playerPos.x));
-    int goalZ = static_cast<int>(std::round(playerPos.z));
+    int goalX = static_cast<int>(round(playerPos.x));
+    int goalZ = static_cast<int>(round(playerPos.z));
 
     // 一定時間ごと、または経路がなくなったら再計算
     pathTimer_++;
@@ -281,14 +281,14 @@ NodeStatus Enemy::ChasePlayer()
         dx /= distance;
         dz /= distance;
 
-        float moveDistance = (std::min)(CHASE_SPEED, distance);
+        float moveDistance = (min)(CHASE_SPEED, distance);
 
         nextPosition.x += dx * moveDistance;
         nextPosition.z += dz * moveDistance;
     }
 
     // Enemyの半幅
-    const float halfSize = 0.125f;
+    const float halfSize = 0.5f;
     const float margin = 0.02f;
 
     bool isOnFloor =
@@ -311,7 +311,7 @@ NodeStatus Enemy::ChasePlayer()
     {
         // 移動できなくなったら次回再探索
         path_.clear();
-        pathIndex_ = (path_.size() > 1) ? 1 : 0;
+        pathIndex_ = 0;
     }
 
     return NodeStatus::Running;

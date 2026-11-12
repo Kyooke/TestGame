@@ -7,7 +7,8 @@
 #include <limits>
 #include <memory>
 
-std::vector<Node> AStar::FindPath(
+using namespace std;
+vector<Node> AStar::FindPath(
     Floor* floor,
     Wall* wall,
     int startX,
@@ -15,7 +16,7 @@ std::vector<Node> AStar::FindPath(
     int goalX,
     int goalZ)
 {
-    std::vector<Node> path;
+   vector<Node> path;
 
     if (floor == nullptr || wall == nullptr)
     {
@@ -41,14 +42,14 @@ std::vector<Node> AStar::FindPath(
     }
 
     // ノードを管理する
-    std::vector<std::unique_ptr<Node>> nodes;
-    std::vector<Node*> openList;
-    std::vector<Node*> closedList;
+    vector<unique_ptr<Node>> nodes;
+    vector<Node*> openList;
+    vector<Node*> closedList;
 
     auto CreateNode = [&](int x, int z, int gCost,
         int hCost, Node* parent)
         {
-            auto node = std::make_unique<Node>();
+            auto node = make_unique<Node>();
 
             node->x = x;
             node->z = z;
@@ -57,12 +58,12 @@ std::vector<Node> AStar::FindPath(
             node->parent = parent;
 
             Node* result = node.get();
-            nodes.push_back(std::move(node));
+            nodes.push_back(move(node));
 
             return result;
         };
 
-    // マンハッタン距離
+    // 絶対値距離
     auto Heuristic = [&](int x, int z)
         {
             return abs(goalX - x) + abs(goalZ - z);
@@ -81,7 +82,7 @@ std::vector<Node> AStar::FindPath(
     while (!openList.empty())
     {
         // Fコストが最小のノードを探す
-        auto it = std::min_element(
+        auto it = min_element(
             openList.begin(),
             openList.end(),
             [](Node* a, Node* b)
@@ -106,7 +107,7 @@ std::vector<Node> AStar::FindPath(
                 node = node->parent;
             }
 
-            std::reverse(path.begin(), path.end());
+            reverse(path.begin(), path.end());
 
             return path;
         }
