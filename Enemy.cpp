@@ -9,9 +9,10 @@
 
 namespace
 {
-	const float MOVE_SPEED = 0.05f; // 移動速度
-	const float DIR_TIME = 3.0f; // 移動方向を変えるまでの時間
-	const int  DIR_MAX = 4;// 移動方向の数
+    const float MOVE_SPEED = 0.05f;
+    const float CHASE_SPEED = 0.25f;
+    const float DIR_TIME = 3.0f;
+    const int DIR_MAX = 4;
 }
 Enemy::Enemy(GameObject* parent)
     : GameObject(parent, "Enemy"), pFloor_(nullptr),pPlayer_(nullptr)
