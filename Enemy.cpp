@@ -167,10 +167,16 @@ bool Enemy::CanSeePlayer()
     dx /= length;
     dz /= length;
 
+    if (fabsf(dx) > fabsf(dz))
+        dir = (dx > 0) ? Direction::RIGHT : Direction::LEFT;
+    else
+        dir = (dz > 0) ? Direction::UP : Direction::DOWN;
+
     // 内積による視野角判定
     float dot = frontX * dx + frontZ * dz;
 
-    // 視野角90度（左右45度ずつ）
+
+    // 視野角90度
     if (dot < 0.7071f)
     {
         return false;
@@ -194,6 +200,7 @@ bool Enemy::CanSeePlayer()
             }
         }
     }
+
 
     return true;
 }
@@ -288,7 +295,7 @@ NodeStatus Enemy::ChasePlayer()
     }
 
     // Enemyの半幅
-    const float halfSize = 0.5f;
+    const float halfSize = 0.125f;
     const float margin = 0.02f;
 
     bool isOnFloor =
@@ -311,7 +318,7 @@ NodeStatus Enemy::ChasePlayer()
     {
         // 移動できなくなったら次回再探索
         path_.clear();
-        pathIndex_ = 0;
+        pathIndex_ = 1;
     }
 
     return NodeStatus::Running;
@@ -374,6 +381,16 @@ NodeStatus Enemy::Patrol()
     if (isOnFloor && !isWall)
     {
         transform_.position_ = nextPosition;
+    }
+
+    if (isOnFloor && !isWall)
+    {
+        transform_.position_ = nextPosition;
+    }
+    else
+    {
+        dir = GetRandDir();  
+        Timer = 0;
     }
 
     return NodeStatus::Running;
