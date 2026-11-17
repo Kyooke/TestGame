@@ -116,6 +116,26 @@ Direction Enemy::GetRandDir()
 
 bool Enemy::CanSeePlayer()
 {
+    if (CheckSight())
+    {
+        lostTimer_ = 60;   // 見失ってから1秒間は追跡を続ける
+        return true;
+    }
+
+    if (lostTimer_ > 0)
+    {
+        lostTimer_--;
+        return true;
+    }
+
+    // 巡回に戻るので経路をリセット
+    path_.clear();
+    pathIndex_ = 0;
+    return false;
+}
+
+bool Enemy::CheckSight()
+{
     if (pPlayer_ == nullptr)
     {
         return false;
@@ -162,20 +182,19 @@ bool Enemy::CanSeePlayer()
     }
 
     // 正規化
-    float length = sqrtf(dx * dx + dz * dz);
-    dx /= length;
-    dz /= length;
+    dx /= distance;
+    dz /= distance;
 
     // 内積による視野角判定
     float dot = frontX * dx + frontZ * dz;
 
-    // 視野角90度（左右45度ずつ）
+    // 視野角90度(左右45度ずつ)
     if (dot < 0.7071f)
     {
         return false;
     }
 
-    // 壁判定
+    // 壁判定(正規化前の距離を使うので distance をそのまま利用)
     if (pWall_ != nullptr)
     {
         const int steps = static_cast<int>(distance / 0.1f);
@@ -214,6 +233,16 @@ NodeStatus Enemy::ChasePlayer()
     float playerDx = playerPos.x - transform_.position_.x;
     float playerDz = playerPos.z - transform_.position_.z;
 
+    // 追跡中はプレイヤー側を向く
+    if (fabsf(playerDx) > fabsf(playerDz))
+    {
+        dir = (playerDx > 0) ? Direction::RIGHT : Direction::LEFT;
+    }
+    else
+    {
+        dir = (playerDz > 0) ? Direction::UP : Direction::DOWN;
+    }
+
     float playerDistance = sqrtf(
         playerDx * playerDx + playerDz * playerDz
     );
@@ -234,7 +263,7 @@ NodeStatus Enemy::ChasePlayer()
     int goalX = static_cast<int>(std::round(playerPos.x));
     int goalZ = static_cast<int>(std::round(playerPos.z));
 
-    // 一定時間ごと、または経路がなくなったら再計算
+    // 経路がない、またはゴールが変わったら再計算
     pathTimer_++;
 
     if (path_.empty() ||
@@ -390,6 +419,12 @@ NodeStatus Enemy::Patrol()
     if (isOnFloor && !isWall)
     {
         transform_.position_ = nextPosition;
+    }
+    else
+    {
+        // 動けなければすぐ方向を変える
+        dir = GetRandDir();
+        Timer = 0;
     }
 
     return NodeStatus::Running;

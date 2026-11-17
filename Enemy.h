@@ -51,6 +51,7 @@ private:
 	XMFLOAT3 position;
     Direction dir;
     std::unique_ptr<BehaviorTree> behaviorTree_;
+    bool CheckSight();
     bool CanSeePlayer();
     NodeStatus ChasePlayer();
     NodeStatus Patrol();
@@ -58,5 +59,6 @@ private:
     std::vector<Node> path_;
     int pathIndex_ = 0;
     int pathTimer_ = 0;
+    int lostTimer_ = 0;
 
 };
