@@ -16,7 +16,7 @@
 namespace
 {
     const float MOVE_SPEED = 0.05f;
-    const float CHASE_SPEED = 0.45f;
+    const float CHASE_SPEED = 0.05f;
     const float DIR_TIME = 3.0f;
     const int DIR_MAX = 4;
 }
@@ -210,6 +210,23 @@ NodeStatus Enemy::ChasePlayer()
 
     XMFLOAT3 playerPos = pPlayer_->GetPosition();
 
+    // Playerとの距離
+    float playerDx = playerPos.x - transform_.position_.x;
+    float playerDz = playerPos.z - transform_.position_.z;
+
+    float playerDistance = sqrtf(
+        playerDx * playerDx + playerDz * playerDz
+    );
+
+    // Playerに到着したら停止
+    if (playerDistance < 0.3f)
+    {
+        path_.clear();
+        pathIndex_ = 0;
+
+        return NodeStatus::Running;
+    }
+
     // 現在位置とゴール位置をマス座標に変換
     int startX = static_cast<int>(std::round(transform_.position_.x));
     int startZ = static_cast<int>(std::round(transform_.position_.z));
@@ -221,7 +238,6 @@ NodeStatus Enemy::ChasePlayer()
     pathTimer_++;
 
     if (path_.empty() ||
-        pathTimer_ >= 30 ||
         path_.back().x != goalX ||
         path_.back().z != goalZ)
     {
@@ -311,7 +327,7 @@ NodeStatus Enemy::ChasePlayer()
     {
         // 移動できなくなったら次回再探索
         path_.clear();
-        pathIndex_ = (path_.size() > 1) ? 1 : 0;
+        pathIndex_ = 0;
     }
 
     return NodeStatus::Running;
