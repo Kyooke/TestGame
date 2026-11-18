@@ -313,7 +313,71 @@ NodeStatus Enemy::ChasePlayer()
         return NodeStatus::Running;
     }
 
-    // 次のノードへ移動
+
+    // 直線移動できるか確認する
+    const float halfSize = 0.125f;
+    const float margin = 0.02f;
+
+    auto CanMoveStraight = [&](float targetX, float targetZ)
+        {
+            float dx = targetX - transform_.position_.x;
+            float dz = targetZ - transform_.position_.z;
+
+            float distance = sqrtf(dx * dx + dz * dz);
+
+            // 0.05間隔で直線上を調べる
+            int steps = static_cast<int>(std::ceil(distance / 0.05f));
+
+            if (steps < 1)
+            {
+                steps = 1;
+            }
+
+            for (int i = 1; i <= steps; i++)
+            {
+                float t = static_cast<float>(i) / steps;
+
+                float checkX = transform_.position_.x + dx * t;
+                float checkZ = transform_.position_.z + dz * t;
+
+                // キャラクターの四隅が床の上にあるか
+                bool isOnFloor =
+                    pFloor_->IsFloorAt(checkX - halfSize, checkZ - halfSize) &&
+                    pFloor_->IsFloorAt(checkX + halfSize, checkZ - halfSize) &&
+                    pFloor_->IsFloorAt(checkX - halfSize, checkZ + halfSize) &&
+                    pFloor_->IsFloorAt(checkX + halfSize, checkZ + halfSize);
+
+                // キャラクターの四隅が壁に接触していないか
+                bool isWall =
+                    pWall_->IsWallAt(checkX - halfSize - margin, checkZ - halfSize - margin) ||
+                    pWall_->IsWallAt(checkX + halfSize + margin, checkZ - halfSize - margin) ||
+                    pWall_->IsWallAt(checkX - halfSize - margin, checkZ + halfSize + margin) ||
+                    pWall_->IsWallAt(checkX + halfSize + margin, checkZ + halfSize + margin);
+
+                if (!isOnFloor || isWall)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        };
+
+    // A*の経路上で直線移動できる最も遠いノードを探す
+    int targetIndex = pathIndex_;
+
+    for (int i = pathIndex_; i < static_cast<int>(path_.size()); i++)
+    {
+        if (CanMoveStraight(path_[i].x, path_[i].z))
+        {
+            targetIndex = i;
+        }
+    }
+
+    // 飛ばしたノードを経路上で通過済みにする
+    pathIndex_ = targetIndex;
+
+    // 選択したノードへ向かう
     XMFLOAT3 nextPosition = transform_.position_;
 
     float dx = path_[pathIndex_].x - nextPosition.x;
@@ -331,10 +395,6 @@ NodeStatus Enemy::ChasePlayer()
         nextPosition.x += dx * moveDistance;
         nextPosition.z += dz * moveDistance;
     }
-
-    // Enemyの半幅
-    const float halfSize = 0.125f;
-    const float margin = 0.02f;
 
     bool isOnFloor =
         pFloor_->IsFloorAt(nextPosition.x - halfSize, nextPosition.z - halfSize) &&
