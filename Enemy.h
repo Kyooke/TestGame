@@ -60,5 +60,5 @@ private:
     int pathIndex_ = 0;
     int pathTimer_ = 0;
     int lostTimer_ = 0;
-
+    bool CanStandAt(float x, float z, float margin);
 };

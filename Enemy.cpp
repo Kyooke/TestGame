@@ -13,32 +13,60 @@
 #include "Engine/Input.h"
 
 #include <cmath>
-#include <ctime>
-#include <cstdlib>
+#include <random>
 
 namespace
 {
     const float MOVE_SPEED = 0.05f;
-    const float CHASE_SPEED = 0.1f;
+    const float CHASE_SPEED = 0.05f;
     const float DIR_TIME = 3.0f;
     const int DIR_MAX = 4;
+
+    // 乱数生成器を共通で使用する
+    std::mt19937& GetRandomEngine()
+    {
+        static std::mt19937 mt = []
+            {
+                std::random_device rd;
+
+#ifdef _DEBUG
+                // Debug時の設定
+                const bool USE_FIXED_SEED = true;
+
+                if (USE_FIXED_SEED)
+                {
+                    return std::mt19937(12345);
+                }
+                else
+                {
+                    return std::mt19937(rd());
+                }
+#else
+                // Release時は強制的にランダム
+                return std::mt19937(rd());
+#endif
+            }();
+
+        return mt;
+    }
 }
 
 Enemy::Enemy(GameObject* parent)
-    : GameObject(parent, "Enemy"), pFloor_(nullptr),pPlayer_(nullptr)
+    : GameObject(parent, "Enemy"),
+    pFloor_(nullptr),
+    pPlayer_(nullptr),
+    pWall_(nullptr)
 {
 }
 
 void Enemy::Initialize()
 {
-    // 現在時刻を種として設定
-    std::srand(static_cast<unsigned int>(std::time(nullptr)));
-
     hEnemy_ = Model::Load("Enemy.fbx");
 
     transform_.position_ = { 2.0f,1.0f,2.0f };
     transform_.scale_ = { 0.5f,0.5f,0.5f };
-     Timer = 0;
+    Timer = 0;
+    dir = Direction::UP;
 
      // ルートノード
      auto root = std::make_unique<SelectorNode>();
@@ -99,21 +127,26 @@ void Enemy::Release()
 
 Direction Enemy::GetRandDir()
 {
+    // 0～3のランダムな整数
+    std::uniform_int_distribution<int> dist(0, DIR_MAX - 1);
 
-    // 0から9までのランダムな整数を表示
-    int r = std::rand() % DIR_MAX;
+    int r = dist(GetRandomEngine());
 
     switch (r)
     {
     case 0:
         return Direction::UP;
+
     case 1:
         return Direction::DOWN;
+
     case 2:
         return Direction::LEFT;
+
     case 3:
         return Direction::RIGHT;
     }
+
     return Direction::UP;
 }
 
@@ -318,7 +351,6 @@ NodeStatus Enemy::ChasePlayer()
 
 
     // 直線移動できるか確認する
-    const float halfSize = 0.125f;
     const float margin = 0.02f;
 
     auto CanMoveStraight = [&](float targetX, float targetZ)
@@ -343,21 +375,7 @@ NodeStatus Enemy::ChasePlayer()
                 float checkX = transform_.position_.x + dx * t;
                 float checkZ = transform_.position_.z + dz * t;
 
-                // キャラクターの四隅が床の上にあるか
-                bool isOnFloor =
-                    pFloor_->IsFloorAt(checkX - halfSize, checkZ - halfSize) &&
-                    pFloor_->IsFloorAt(checkX + halfSize, checkZ - halfSize) &&
-                    pFloor_->IsFloorAt(checkX - halfSize, checkZ + halfSize) &&
-                    pFloor_->IsFloorAt(checkX + halfSize, checkZ + halfSize);
-
-                // キャラクターの四隅が壁に接触していないか
-                bool isWall =
-                    pWall_->IsWallAt(checkX - halfSize - margin, checkZ - halfSize - margin) ||
-                    pWall_->IsWallAt(checkX + halfSize + margin, checkZ - halfSize - margin) ||
-                    pWall_->IsWallAt(checkX - halfSize - margin, checkZ + halfSize + margin) ||
-                    pWall_->IsWallAt(checkX + halfSize + margin, checkZ + halfSize + margin);
-
-                if (!isOnFloor || isWall)
+                if (!CanStandAt(checkX, checkZ, margin))
                 {
                     return false;
                 }
@@ -399,19 +417,7 @@ NodeStatus Enemy::ChasePlayer()
         nextPosition.z += dz * moveDistance;
     }
 
-    bool isOnFloor =
-        pFloor_->IsFloorAt(nextPosition.x - halfSize, nextPosition.z - halfSize) &&
-        pFloor_->IsFloorAt(nextPosition.x + halfSize, nextPosition.z - halfSize) &&
-        pFloor_->IsFloorAt(nextPosition.x - halfSize, nextPosition.z + halfSize) &&
-        pFloor_->IsFloorAt(nextPosition.x + halfSize, nextPosition.z + halfSize);
-
-    bool isWall =
-        pWall_->IsWallAt(nextPosition.x - halfSize - margin, nextPosition.z - halfSize - margin) ||
-        pWall_->IsWallAt(nextPosition.x + halfSize + margin, nextPosition.z - halfSize - margin) ||
-        pWall_->IsWallAt(nextPosition.x - halfSize - margin, nextPosition.z + halfSize + margin) ||
-        pWall_->IsWallAt(nextPosition.x + halfSize + margin, nextPosition.z + halfSize + margin);
-
-    if (isOnFloor && !isWall)
+    if (CanStandAt(nextPosition.x, nextPosition.z, margin))
     {
         transform_.position_ = nextPosition;
     }
@@ -467,19 +473,7 @@ NodeStatus Enemy::Patrol()
 
     const float halfSize = 0.125f;
 
-    bool isOnFloor =
-        pFloor_->IsFloorAt(nextPosition.x - halfSize, nextPosition.z - halfSize) &&
-        pFloor_->IsFloorAt(nextPosition.x + halfSize, nextPosition.z - halfSize) &&
-        pFloor_->IsFloorAt(nextPosition.x - halfSize, nextPosition.z + halfSize) &&
-        pFloor_->IsFloorAt(nextPosition.x + halfSize, nextPosition.z + halfSize);
-
-    bool isWall =
-        pWall_->IsWallAt(nextPosition.x - halfSize, nextPosition.z - halfSize) ||
-        pWall_->IsWallAt(nextPosition.x + halfSize, nextPosition.z - halfSize) ||
-        pWall_->IsWallAt(nextPosition.x - halfSize, nextPosition.z + halfSize) ||
-        pWall_->IsWallAt(nextPosition.x + halfSize, nextPosition.z + halfSize);
-
-    if (isOnFloor && !isWall)
+    if (CanStandAt(nextPosition.x, nextPosition.z, 0.02f))
     {
         transform_.position_ = nextPosition;
     }
@@ -491,4 +485,31 @@ NodeStatus Enemy::Patrol()
     }
 
     return NodeStatus::Running;
+}
+
+// 指定した位置に移動できるか判定する
+bool Enemy::CanStandAt(float x, float z, float margin)
+{
+    if (pFloor_ == nullptr || pWall_ == nullptr)
+    {
+        return false;
+    }
+
+    const float halfSize = 0.125f;
+
+    // キャラクターの四隅が床の上にあるか
+    bool isOnFloor =
+        pFloor_->IsFloorAt(x - halfSize, z - halfSize) &&
+        pFloor_->IsFloorAt(x + halfSize, z - halfSize) &&
+        pFloor_->IsFloorAt(x - halfSize, z + halfSize) &&
+        pFloor_->IsFloorAt(x + halfSize, z + halfSize);
+
+    // キャラクターの四隅が壁に接触していないか
+    bool isWall =
+        pWall_->IsWallAt(x - halfSize - margin, z - halfSize - margin) ||
+        pWall_->IsWallAt(x + halfSize + margin, z - halfSize - margin) ||
+        pWall_->IsWallAt(x - halfSize - margin, z + halfSize + margin) ||
+        pWall_->IsWallAt(x + halfSize + margin, z + halfSize + margin);
+
+    return isOnFloor && !isWall;
 }
