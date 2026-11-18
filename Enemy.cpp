@@ -1,22 +1,25 @@
 #include "Enemy.h"
 #include "Player.h"
-#include "Engine/Model.h"
-#include "Engine/Input.h"
 #include "Floor.h"
-#include <ctime>
-#include <cstdlib>
 #include"Wall.h"
+
 #include "BehaviorTree.h"
 #include "SelectorNode.h"
 #include "SequenceNode.h"
 #include "ConditionNode.h"
 #include "ActionNode.h"
+
+#include "Engine/Model.h"
+#include "Engine/Input.h"
+
 #include <cmath>
+#include <ctime>
+#include <cstdlib>
 
 namespace
 {
     const float MOVE_SPEED = 0.05f;
-    const float CHASE_SPEED = 0.05f;
+    const float CHASE_SPEED = 0.1f;
     const float DIR_TIME = 3.0f;
     const int DIR_MAX = 4;
 }
