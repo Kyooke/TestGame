@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Engine/GameObject.h"
+#include "Cpu.h"
 #include "Engine/Model.h"
 #include "BehaviorTree.h"
 #include "AStar.h"
@@ -19,7 +19,7 @@ enum class Direction
 	RIGHT,
     LEFT
 };
-class Enemy : public GameObject
+class Enemy : public Cpu
 {
 public:
     Enemy(GameObject* parent);
@@ -28,6 +28,7 @@ public:
     void Update() override;
     void Draw() override;
     void Release() override;
+    Direction GetRandDir();
 
     void SetFloor(Floor* floor)
     {
@@ -36,18 +37,18 @@ public:
     void SetPlayer(Player* player)
     {
         pPlayer_ = player;
-	}
+    }
     void SetWall(Wall* wall)
     {
         pWall_ = wall;
     }
-    Direction GetRandDir();
+
 private:
-    int hEnemy_ = -1;
+    int hEnemy_;
     Floor* pFloor_;
 	Player* pPlayer_;
     Wall* pWall_;
-    int Timer = 0;
+    int Timer;
 	XMFLOAT3 position;
     Direction dir;
     std::unique_ptr<BehaviorTree> behaviorTree_;

@@ -17,12 +17,14 @@
 
 namespace
 {
-    const float MOVE_SPEED = 0.05f;
-    const float CHASE_SPEED = 0.05f;
-    const float DIR_TIME = 3.0f;
-    const int DIR_MAX = 4;
-
-    // 乱数生成器を共通で使用する
+	const float MOVE_SPEED = 0.05f;// 巡回時の移動速度
+	const float CHASE_SPEED = 0.05f;// 追跡時の移動速度
+	const float DIR_TIME = 3.0f;// 方向を変えるまでの時間(秒)
+    const int DIR_MAX = 4;//方向の最大値
+    const float halfSize = 0.125f;//Enemyの半分
+    const float SEARCH_INTERVAL = 0.05f;//探索の間隔
+        
+    // 乱数生成器
     std::mt19937& GetRandomEngine()
     {
         static std::mt19937 mt = []
@@ -52,10 +54,12 @@ namespace
 }
 
 Enemy::Enemy(GameObject* parent)
-    : GameObject(parent, "Enemy"),
-    pFloor_(nullptr),
+    : Cpu(parent, "Enemy"),
+    pFloor_ (nullptr),
     pPlayer_(nullptr),
-    pWall_(nullptr)
+    pWall_  (nullptr),
+    Timer   (0),
+    dir     (Direction::UP)
 {
 }
 
@@ -65,8 +69,6 @@ void Enemy::Initialize()
 
     transform_.position_ = { 2.0f,1.0f,2.0f };
     transform_.scale_ = { 0.5f,0.5f,0.5f };
-    Timer = 0;
-    dir = Direction::UP;
 
      // ルートノード
      auto root = std::make_unique<SelectorNode>();
@@ -257,8 +259,8 @@ bool Enemy::CheckSight()
 NodeStatus Enemy::ChasePlayer()
 {
     if (pPlayer_ == nullptr ||
-        pFloor_ == nullptr ||
-        pWall_ == nullptr)
+        pFloor_  == nullptr ||
+        pWall_   == nullptr)
     {
         return NodeStatus::Failure;
     }
@@ -360,8 +362,8 @@ NodeStatus Enemy::ChasePlayer()
 
             float distance = sqrtf(dx * dx + dz * dz);
 
-            // 0.05間隔で直線上を調べる
-            int steps = static_cast<int>(std::ceil(distance / 0.05f));
+            // 間隔で直線上を調べる
+            int steps = static_cast<int>(std::ceil(distance / SEARCH_INTERVAL));
 
             if (steps < 1)
             {
@@ -494,8 +496,6 @@ bool Enemy::CanStandAt(float x, float z, float margin)
     {
         return false;
     }
-
-    const float halfSize = 0.125f;
 
     // キャラクターの四隅が床の上にあるか
     bool isOnFloor =

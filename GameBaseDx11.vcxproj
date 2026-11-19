@@ -134,6 +134,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="ActionNode.cpp" />
+    <ClCompile Include="Ally.cpp" />
     <ClCompile Include="AStar.cpp" />
     <ClCompile Include="BehaviorTree.cpp" />
     <ClCompile Include="ConditionNode.cpp" />
@@ -169,11 +170,13 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="ActionNode.h" />
+    <ClInclude Include="Ally.h" />
     <ClInclude Include="AStar.h" />
     <ClInclude Include="BehaviorTree.h" />
     <ClInclude Include="BTNode.h" />
     <ClInclude Include="CompositeNode.h" />
     <ClInclude Include="ConditionNode.h" />
+    <ClInclude Include="Cpu.h" />
     <ClInclude Include="Enemy.h" />
     <ClInclude Include="Engine\Audio.h" />
     <ClInclude Include="Engine\BillBoard.h" />
