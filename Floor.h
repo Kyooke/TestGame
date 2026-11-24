@@ -15,7 +15,8 @@ public:
     void Draw() override;
     void Release() override;
     bool IsFloorAt(float x, float z);
-
+    int GetMapWidth() const { return mapWidth_; }
+    int GetMapHeight() const { return mapHeight_; }
 private:
     int hFloor_;
     int mapWidth_, mapHeight_;

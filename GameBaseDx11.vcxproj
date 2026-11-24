@@ -138,6 +138,7 @@
     <ClCompile Include="AStar.cpp" />
     <ClCompile Include="BehaviorTree.cpp" />
     <ClCompile Include="ConditionNode.cpp" />
+    <ClCompile Include="Cpu.cpp" />
     <ClCompile Include="Enemy.cpp" />
     <ClCompile Include="Engine\Audio.cpp" />
     <ClCompile Include="Engine\BillBoard.cpp" />
