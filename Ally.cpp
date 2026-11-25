@@ -20,9 +20,6 @@ void Ally::Initialize()
     hAlly_ = Model::Load("Player_2.fbx");
     transform_.position_ = { 4.0f, 1.0f, 2.0f };
     transform_.scale_ = { 1.0f, 1.0f, 1.0f };
-
-    // テスト用：最初から鬼の方向を向く
-    directionAngle_ = -3.14159265f / 2.0f;
 }
 
 

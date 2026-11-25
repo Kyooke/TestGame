@@ -7,7 +7,7 @@
 
 namespace
 {
-    constexpr float PI = 3.14159265f;
+    constexpr float PI = 3.14f;
 }
 
 Cpu::Cpu(GameObject* parent, const std::string& name)
