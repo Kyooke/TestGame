@@ -182,7 +182,7 @@ bool Enemy::CheckSight()
     const float VIEW_DISTANCE = 5.0f;
 
     // 最も近い逃走者を探す
-    GameObject* nearestTarget = nullptr;
+    GameObject* nearTarget = nullptr;
     float nearestDistance = VIEW_DISTANCE;
 
     // 全ての追跡対象を確認
@@ -226,14 +226,14 @@ bool Enemy::CheckSight()
         if (distance < nearestDistance)
         {
             nearestDistance = distance;
-            nearestTarget = target;
+            nearTarget = target;
         }
     }
 
     // 見つかった場合だけ追跡対象を更新
-    if (nearestTarget != nullptr)
+    if (nearTarget != nullptr)
     {
-        pTarget_ = nearestTarget;
+        pTarget_ = nearTarget;
         return true;
     }
 
