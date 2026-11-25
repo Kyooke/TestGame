@@ -18,7 +18,7 @@ Cpu::Cpu(GameObject* parent, const std::string& name)
     pFloor_(nullptr),
     pWall_(nullptr),
     moveSpeed_(0.05f),
-    rotateSpeed_(0.05f),
+    rotateSpeed_(0.2f),
     halfSize_(0.125f)
 {
 }

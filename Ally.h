@@ -2,7 +2,9 @@
 
 #include "Cpu.h"
 #include "AStar.h"
+#include "BehaviorTree.h"
 
+#include <memory>
 #include <vector>
 
 class Enemy;
@@ -31,7 +33,8 @@ private:
 
     int hAlly_;
     Enemy* pEnemy_ = nullptr;
-
+    void CreateBehaviorTree();
+    std::unique_ptr<BehaviorTree> behaviorTree_;
 
     // ==============================
     // 鬼の発見・視界判定
@@ -87,4 +90,13 @@ private:
 
     float patrolTargetAngle_ = 0.0f;
     int patrolTimer_ = 0;
+
+    // 周囲を見渡す処理
+    bool isLookingAround_ = false;
+    int patrolLookTimer_ = 300;
+    int lookAroundPhase_ = 0;
+
+    float lookAroundStartAngle_ = 0.0f;
+    float lookAroundTargetAngle_ = 0.0f;
+
 };
