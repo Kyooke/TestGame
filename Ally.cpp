@@ -27,7 +27,9 @@ namespace
     };
 
     // 逃走経路を再計算する間隔(フレーム)
-    constexpr int ESCAPE_RECALC_INTERVAL = 20;
+    constexpr int ESCAPE_RECALC_INTERVAL = 120;
+
+    const float  SightAngle = 0.7071f;
 }
 
 Ally::Ally(GameObject* parent)
@@ -281,14 +283,14 @@ void Ally::Update()
 #ifdef _DEBUG
     if (pEnemy_ != nullptr)
     {
-        XMFLOAT3 a = GetPosition();
-        XMFLOAT3 e = pEnemy_->GetPosition();
-        float d = sqrtf((e.x - a.x) * (e.x - a.x) + (e.z - a.z) * (e.z - a.z));
+        XMFLOAT3 aChack = GetPosition();
+        XMFLOAT3 eChack = pEnemy_->GetPosition();
+        float dTest = sqrtf((eChack.x - aChack.x) * (eChack.x - aChack.x) + (eChack.z - aChack.z) * (eChack.z - aChack.z));
 
         char buf[160];
         sprintf_s(buf, sizeof(buf),
             "dist=%.2f detected=%d escaping=%d pathSize=%d idx=%d\n",
-            d, isEnemyDetected_ ? 1 : 0, isEscaping_ ? 1 : 0,
+            dTest, isEnemyDetected_ ? 1 : 0, isEscaping_ ? 1 : 0,
             static_cast<int>(escapePath_.size()), escapePathIndex_);
         OutputDebugStringA(buf);
     }
@@ -430,6 +432,7 @@ bool Ally::CanSeeEnemy()
     return true;
 }
 
+// 逃走方向を計算
 void Ally::CalculateEscapeDirection()
 {
     if (pEnemy_ == nullptr)
@@ -457,8 +460,8 @@ void Ally::CalculateEscapeDirection()
     {
         predictionFrames = distance / speed * 0.25f;
 
-        if (predictionFrames > 15.0f)
-            predictionFrames = 15.0f;
+        if (predictionFrames > 10.0f)
+            predictionFrames = 10.0f;
 
         if (predictionFrames < 3.0f)
             predictionFrames = 3.0f;
@@ -475,8 +478,7 @@ void Ally::CalculateEscapeDirection()
     escapeTargetAngle_ = atan2f(escapeX, escapeZ);
 }
 
-
-
+// 逃走経路の目的地を選択
 bool Ally::SelectEscapeGoal()
 {
     if (pFloor_ == nullptr || pWall_ == nullptr || pEnemy_ == nullptr)
@@ -503,10 +505,10 @@ bool Ally::SelectEscapeGoal()
         {-1.0f,  0.0f },
         { 0.0f,  1.0f },
         { 0.0f, -1.0f },
-        { 0.7071f,  0.7071f },
-        {-0.7071f,  0.7071f },
-        { 0.7071f, -0.7071f },
-        {-0.7071f, -0.7071f }
+        { SightAngle,  SightAngle },
+        {-SightAngle,  SightAngle },
+        { SightAngle, -SightAngle },
+        {-SightAngle, -SightAngle }
     };
 
     // 候補地点を作成

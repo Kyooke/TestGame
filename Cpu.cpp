@@ -18,7 +18,7 @@ Cpu::Cpu(GameObject* parent, const std::string& name)
     pFloor_(nullptr),
     pWall_(nullptr),
     moveSpeed_(0.05f),
-    rotateSpeed_(0.2f),
+    rotateSpeed_(0.1f),
     halfSize_(0.125f)
 {
 }
@@ -44,6 +44,7 @@ void Cpu::Release()
 // 移動処理
 // ==============================
 
+// 指定角度に移動する
 bool Cpu::Move(float angle)
 {
     if (pFloor_ == nullptr || pWall_ == nullptr)

@@ -82,7 +82,7 @@ void Enemy::Initialize()
 {
     hEnemy_ = Model::Load("Enemy.fbx");
 
-    transform_.position_ = { 2.0f,1.0f,2.0f };
+    transform_.position_ = { 15.0f,1.0f,2.0f };
     transform_.scale_ = { 0.5f,0.5f,0.5f };
 
     // ルートノード
@@ -437,7 +437,7 @@ void Enemy::UpdateTargetInfo()
 
 bool Enemy::IsInViewDistance(float distance)
 {
-    const float VIEW_DISTANCE = 5.0f;
+    const float VIEW_DISTANCE = 20.0f;
 
     return distance > 0.0f && distance <= VIEW_DISTANCE;
 }
