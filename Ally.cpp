@@ -29,6 +29,9 @@ namespace
     // 逃走経路を再計算する間隔(フレーム)
     constexpr int ESCAPE_RECALC_INTERVAL = 120;
 
+    // 危険時や経路がない場合の再計算間隔
+    constexpr int ESCAPE_DANGER_RECALC_COOLDOWN = 15;
+
     const float  SightAngle = 0.7071f;
 }
 
@@ -92,7 +95,7 @@ void Ally::CreateBehaviorTree()
                     isEscaping_ = false;
                     escapePath_.clear();
                     escapePathIndex_ = 0;
-                    escapeRecalcTimer_ = 0;
+                    escapeRecalcTimer_ = ESCAPE_DANGER_RECALC_COOLDOWN;
                     isAvoiding_ = false;
 
                     return NodeStatus::Success;
@@ -110,7 +113,7 @@ void Ally::CreateBehaviorTree()
                     isEscaping_ = false;
                     escapePath_.clear();
                     escapePathIndex_ = 0;
-                    escapeRecalcTimer_ = 0;
+                    escapeRecalcTimer_ = ESCAPE_DANGER_RECALC_COOLDOWN;
                     isAvoiding_ = false;
                     patrolTimer_ = 0;
 
@@ -140,15 +143,20 @@ void Ally::CreateBehaviorTree()
 
                 escapeRecalcTimer_++;
 
-                if (escapePath_.empty() ||
-                    dangerous ||
-                    escapeRecalcTimer_ >= ESCAPE_RECALC_INTERVAL)
+                bool shouldRecalculate =
+                    escapeRecalcTimer_ >= ESCAPE_RECALC_INTERVAL ||
+                    ((escapePath_.empty() || dangerous) &&
+                        escapeRecalcTimer_ >= ESCAPE_DANGER_RECALC_COOLDOWN);
+
+                if (shouldRecalculate)
                 {
                     escapeRecalcTimer_ = 0;
 
-                    if (!SelectEscapeGoal() && dangerous)
+                    bool foundEscapePath = SelectEscapeGoal();
+
+                    if (!foundEscapePath && dangerous)
                     {
-                        // 安全な経路がなければ古い経路は捨てて、逃走方向へ直進する
+                        // 安全な経路が見つからない場合は、古い経路を捨てる
                         escapePath_.clear();
                         escapePathIndex_ = 0;
                     }

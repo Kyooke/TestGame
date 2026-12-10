@@ -12,7 +12,7 @@ Floor::Floor(GameObject* parent)
 	:hFloor_(-1),mapWidth_(-1),mapHeight_(-1)
 {
 	CsvReader csvData;
-	csvData.Load("map.csv");
+	csvData.Load("map4.csv");
 	mapWidth_ = csvData.GetWidth();
 	mapHeight_ = csvData.GetHeight();
 

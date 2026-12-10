@@ -243,7 +243,7 @@ void Cpu::AvoidObstacle()
         float deviation = std::fabs(offset);
 
         // より長く進める方向を優先
-        // 距離が同程度なら、現在の方向に近い方を優先
+        // 距離が同程度なら、現在の向いている方向に近い方を優先
         if (distance > bestDistance + 0.1f ||
             (std::fabs(distance - bestDistance) <= 0.1f &&
                 deviation < bestDeviation))

@@ -9,7 +9,7 @@ Wall::Wall(GameObject* parent)
 	:hWall_(-1), wallWidth_(-1), wallHeight_(-1)
 {
 	CsvReader csvData;
-	csvData.Load("Wall.csv");
+	csvData.Load("Wall4.csv");
 	wallWidth_ = csvData.GetWidth();
 	wallHeight_ = csvData.GetHeight();
 
