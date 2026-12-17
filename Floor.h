@@ -14,13 +14,28 @@ public:
     void Update() override;
     void Draw() override;
     void Release() override;
-    bool IsFloorAt(float x, float z);
+
+    // 指定した座標に床が存在するか判定する
+    bool IsFloorAt(float x, float z) const;
+
+    // マップサイズを取得する
     int GetMapWidth() const { return mapWidth_; }
     int GetMapHeight() const { return mapHeight_; }
+
 private:
-    int hFloor_;
-    int mapWidth_, mapHeight_;
+    // CSVからマップ情報を読み込む
+    void LoadMap();
+
+    // モデルハンドル
+    int hFloor_ = -1;
+
+    // マップサイズ
+    int mapWidth_ = 0;
+    int mapHeight_ = 0;
+
+    // 床の存在判定に使用するマップ情報
     std::vector<std::vector<int>> mapData_;
-    std::vector<std::vector<int>> mapObj_;
+
+    // 描画用の座標情報
     std::vector<Transform> floorTransforms_;
 };

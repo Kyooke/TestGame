@@ -63,6 +63,11 @@ void PlayScene::Initialize()
     {
         pAlly_->SetEnemy(pEnemy_);
     }
+	// PlayerにEnemyを設定
+    if (pPlayer_ != nullptr && pEnemy_ != nullptr)
+    {
+		pPlayer_->SetEnemy(pEnemy_);
+    }
 
 }
 

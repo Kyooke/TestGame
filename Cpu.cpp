@@ -1,25 +1,49 @@
-
 #include "Cpu.h"
 #include "Floor.h"
 #include "Wall.h"
 
 #include <cmath>
+#include <limits>
 
 namespace
 {
-    constexpr float PI = 3.14f;
+    const float PI = 3.14f;
+
+    // キャラクターの基本設定
+    const float DEFAULT_MOVE_SPEED = 0.05f;
+    const float DEFAULT_ROTATE_SPEED = 0.2f;
+    const float DEFAULT_HALF_SIZE = 0.125f;
+
+    // 壁との接触を防ぐための余白
+    const float COLLISION_MARGIN = 0.02f;
+
+    // 通行可能距離の調査設定
+    const float MOVE_CHECK_STEP = 0.1f;
+    const float MAX_MOVE_CHECK_DISTANCE = 2.0f;
+
+    // 前方の障害物を確認するための設定
+    const float OBSTACLE_CHECK_DISTANCE = 0.6f;
+    const float OBSTACLE_CHECK_HALF_ANGLE = PI / 6.0f;
+    const int OBSTACLE_CHECK_ANGLES = 5;
+
+    // 障害物回避時の探索設定
+    const int AVOID_ANGLE_COUNT = 24;
+    const float MIN_AVOID_DISTANCE = 0.1f;
+
+    // 通行可能距離が同程度か判断するための許容値
+    const float DISTANCE_TOLERANCE = 0.1f;
 }
 
 Cpu::Cpu(GameObject* parent, const std::string& name)
     : GameObject(parent, name),
     directionAngle_(0.0f),
-    avoidTargetAngle_(0.0f),
-    isAvoiding_(false),
     pFloor_(nullptr),
     pWall_(nullptr),
-    moveSpeed_(0.05f),
-    rotateSpeed_(0.1f),
-    halfSize_(0.125f)
+    avoidTargetAngle_(0.0f),
+    isAvoiding_(false),
+    moveSpeed_(DEFAULT_MOVE_SPEED),
+    rotateSpeed_(DEFAULT_ROTATE_SPEED),
+    halfSize_(DEFAULT_HALF_SIZE)
 {
 }
 
@@ -39,12 +63,7 @@ void Cpu::Release()
 {
 }
 
-
-// ==============================
-// 移動処理
-// ==============================
-
-// 指定角度に移動する
+// 指定した方向へ移動する
 bool Cpu::Move(float angle)
 {
     if (pFloor_ == nullptr || pWall_ == nullptr)
@@ -52,52 +71,58 @@ bool Cpu::Move(float angle)
         return false;
     }
 
-    const float margin = 0.02f;
+    const float moveX = sinf(angle) * moveSpeed_;
+    const float moveZ = cosf(angle) * moveSpeed_;
 
-    float moveX = sinf(angle) * moveSpeed_;
-    float moveZ = cosf(angle) * moveSpeed_;
+    const float previousX = transform_.position_.x;
+    const float previousZ = transform_.position_.z;
 
-    float curX = transform_.position_.x;
-    float curZ = transform_.position_.z;
+    float curX = previousX;
+    float curZ = previousZ;
 
-    bool moved = false;
-
-    // X方向だけ試す
-    if (CanStandAt(curX + moveX, curZ, margin))
+    // X軸とZ軸を個別に判定する
+    // 片方の方向が壁に阻まれても、もう片方へ移動できる
+    if (CanStandAt(curX + moveX, curZ, COLLISION_MARGIN))
     {
         curX += moveX;
-        moved = true;
     }
 
-    // Z方向だけ試す（Xを動かした後の位置から）
-    if (CanStandAt(curX, curZ + moveZ, margin))
+    // X方向へ移動した後の位置からZ方向を判定する
+    if (CanStandAt(curX, curZ + moveZ, COLLISION_MARGIN))
     {
         curZ += moveZ;
-        moved = true;
     }
 
     transform_.position_.x = curX;
     transform_.position_.z = curZ;
 
-    return moved;
+    // 実際に座標が変化した場合のみ成功を返す
+    return curX != previousX || curZ != previousZ;
 }
 
+// 角度を-PIからPIの範囲に収める
+float Cpu::NormalizeAngle(float angle)
+{
+    while (angle > PI)
+    {
+        angle -= 2.0f * PI;
+    }
+
+    while (angle < -PI)
+    {
+        angle += 2.0f * PI;
+    }
+
+    return angle;
+}
 
 // 指定した角度へ徐々に旋回する
 void Cpu::Rotate(float targetAngle)
 {
-    float difference = targetAngle - directionAngle_;
-
-    // 角度差を -PI ～ PI に収める
-    while (difference > PI)
-    {
-        difference -= 2.0f * PI;
-    }
-
-    while (difference < -PI)
-    {
-        difference += 2.0f * PI;
-    }
+    // 角度差を正規化することで、
+    // 目標方向までの短い旋回方向を求める
+    const float difference =
+        NormalizeAngle(targetAngle - directionAngle_);
 
     // 旋回速度以内なら目標角度に合わせる
     if (std::fabs(difference) <= rotateSpeed_)
@@ -113,24 +138,10 @@ void Cpu::Rotate(float targetAngle)
         directionAngle_ -= rotateSpeed_;
     }
 
-    // 角度を -PI ～ PI に正規化
-    while (directionAngle_ > PI)
-    {
-        directionAngle_ -= 2.0f * PI;
-    }
-
-    while (directionAngle_ < -PI)
-    {
-        directionAngle_ += 2.0f * PI;
-    }
+    directionAngle_ = NormalizeAngle(directionAngle_);
 }
 
-
-// ==============================
-// 衝突判定
-// ==============================
-
-// 指定位置に立てるか判定する
+// 指定位置にキャラクターが立てるか判定する
 bool Cpu::CanStandAt(float x, float z, float margin)
 {
     if (pFloor_ == nullptr || pWall_ == nullptr)
@@ -138,79 +149,81 @@ bool Cpu::CanStandAt(float x, float z, float margin)
         return false;
     }
 
-    // 四隅の座標
-    float left = x - halfSize_;
-    float right = x + halfSize_;
-    float front = z + halfSize_;
-    float back = z - halfSize_;
+    // キャラクターの衝突判定範囲の四隅を取得する
+    const float left = x - halfSize_;
+    const float right = x + halfSize_;
+    const float front = z + halfSize_;
+    const float back = z - halfSize_;
 
-    // 四隅すべてに床があるか
-    bool isOnFloor =
+    // 四隅すべてに床が存在するか確認する
+    const bool isOnFloor =
         pFloor_->IsFloorAt(left, front) &&
         pFloor_->IsFloorAt(right, front) &&
         pFloor_->IsFloorAt(left, back) &&
         pFloor_->IsFloorAt(right, back);
 
-    // 四隅の周囲に壁がないか
-    bool isWall =
+    // 床がない場合は壁の判定を行う必要がない
+    if (!isOnFloor)
+    {
+        return false;
+    }
+
+    // 壁との接触を防ぐため、
+    // 衝突判定範囲に余白を加えて確認する
+    const bool isWall =
         pWall_->IsWallAt(left - margin, front + margin) ||
         pWall_->IsWallAt(right + margin, front + margin) ||
         pWall_->IsWallAt(left - margin, back - margin) ||
         pWall_->IsWallAt(right + margin, back - margin);
 
-    return isOnFloor && !isWall;
+    return !isWall;
 }
 
-
-// ==============================
-// 障害物回避
-// ==============================
-
-// 指定方向の通行可能距離を調べる
+// 指定方向へどこまで移動できるか調べる
 float Cpu::CheckMoveDistance(float angle)
 {
-    const float CHECK_STEP = 0.1f;
-    const float CHECK_DISTANCE = 2.0f;
+    // 同じ方向を繰り返し調べるため、
+    // 三角関数の計算結果を事前に取得する
+    const float directionX = sinf(angle);
+    const float directionZ = cosf(angle);
 
-    for (float distance = CHECK_STEP;
-        distance <= CHECK_DISTANCE;
-        distance += CHECK_STEP)
+    for (float distance = MOVE_CHECK_STEP;
+        distance <= MAX_MOVE_CHECK_DISTANCE;
+        distance += MOVE_CHECK_STEP)
     {
-        float checkX = transform_.position_.x
-            + sinf(angle) * distance;
+        const float checkX =
+            transform_.position_.x + directionX * distance;
 
-        float checkZ = transform_.position_.z
-            + cosf(angle) * distance;
+        const float checkZ =
+            transform_.position_.z + directionZ * distance;
 
-        if (!CanStandAt(checkX, checkZ, 0.02f))
+        // 移動できない位置が見つかった場合、
+        // その一つ手前の距離を返す
+        if (!CanStandAt(checkX, checkZ, COLLISION_MARGIN))
         {
-            return distance - CHECK_STEP;
+            return distance - MOVE_CHECK_STEP;
         }
     }
 
-    return CHECK_DISTANCE;
+    return MAX_MOVE_CHECK_DISTANCE;
 }
 
-
-// 前方に障害物があるか確認
+// 正面を中心に左右30度の範囲を調べる
 bool Cpu::IsObstacleAhead()
 {
-    const float CHECK_DISTANCE = 0.6f;
-
-    // 正面を中心に左右30度まで調べる
-    const float HALF_ANGLE = PI / 6.0f;
-
-    const int CHECK_ANGLES = 5;
-
-    for (int i = 0; i < CHECK_ANGLES; i++)
+    for (int i = 0; i < OBSTACLE_CHECK_ANGLES; i++)
     {
-        float t = static_cast<float>(i)
-            / (CHECK_ANGLES - 1);
+        const float t =
+            static_cast<float>(i) /
+            (OBSTACLE_CHECK_ANGLES - 1);
 
-        float angle = directionAngle_
-            - HALF_ANGLE + HALF_ANGLE * 2.0f * t;
+        // 左端から右端まで等間隔に調査する
+        const float angle =
+            directionAngle_ -
+            OBSTACLE_CHECK_HALF_ANGLE +
+            OBSTACLE_CHECK_HALF_ANGLE * 2.0f * t;
 
-        if (CheckMoveDistance(angle) < CHECK_DISTANCE)
+        if (CheckMoveDistance(angle) < OBSTACLE_CHECK_DISTANCE)
         {
             return true;
         }
@@ -219,33 +232,43 @@ bool Cpu::IsObstacleAhead()
     return false;
 }
 
-
+// 周囲の通行可能距離を比較して回避方向を決定する
 void Cpu::AvoidObstacle()
 {
-    const int ANGLE_COUNT = 24;
-    const float MIN_DISTANCE = 0.1f;
-
     float bestAngle = directionAngle_;
+
+    // 有効な回避方向がまだ見つかっていない状態
     float bestDistance = -1.0f;
-    float bestDeviation = 100.0f;
 
-    for (int i = 0; i < ANGLE_COUNT; i++)
+    float bestDeviation =
+        (std::numeric_limits<float>::max)();
+
+    // 周囲360度を24方向に分けて調査する
+    for (int i = 0; i < AVOID_ANGLE_COUNT; i++)
     {
-        float offset = -PI + (2.0f * PI / ANGLE_COUNT) * i;
+        const float offset =
+            -PI + (2.0f * PI / AVOID_ANGLE_COUNT) * i;
 
-        float checkAngle = directionAngle_ + offset;
+        const float checkAngle =
+            directionAngle_ + offset;
 
-        float distance = CheckMoveDistance(checkAngle);
+        const float distance =
+            CheckMoveDistance(checkAngle);
 
-        if (distance < MIN_DISTANCE)
+        // 十分な移動距離がない方向は候補から除外する
+        if (distance < MIN_AVOID_DISTANCE)
+        {
             continue;
+        }
 
-        float deviation = std::fabs(offset);
+        const float deviation = std::fabs(offset);
 
-        // より長く進める方向を優先
-        // 距離が同程度なら、現在の向いている方向に近い方を優先
-        if (distance > bestDistance + 0.1f ||
-            (std::fabs(distance - bestDistance) <= 0.1f &&
+        // より長く進める方向を優先する
+        // 距離が同程度の場合は、現在の移動方向に近い方を選ぶ
+        // 不必要な方向転換を抑えることが目的
+        if (distance > bestDistance + DISTANCE_TOLERANCE ||
+            (std::fabs(distance - bestDistance) <=
+                DISTANCE_TOLERANCE &&
                 deviation < bestDeviation))
         {
             bestDistance = distance;
@@ -254,16 +277,11 @@ void Cpu::AvoidObstacle()
         }
     }
 
+    // 有効な回避方向が見つからない場合は反対方向を向く
     if (bestDistance < 0.0f)
     {
         bestAngle = directionAngle_ + PI;
     }
 
-    while (bestAngle > PI)
-        bestAngle -= 2.0f * PI;
-
-    while (bestAngle < -PI)
-        bestAngle += 2.0f * PI;
-
-    avoidTargetAngle_ = bestAngle;
+    avoidTargetAngle_ = NormalizeAngle(bestAngle);
 }

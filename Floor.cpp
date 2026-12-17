@@ -1,38 +1,27 @@
 #include "Floor.h"
 #include "Engine/Model.h"
-#include "Engine/csvReader.h"
+#include "Engine/CsvReader.h"
 
 #include <cmath>
 
 namespace
 {
-	using std::vector;
+    constexpr int FLOOR_TILE = 1;
+    constexpr float FLOOR_HEIGHT = 0.0f;
+
+    constexpr char MAP_FILE_PATH[] = "map4.csv";
+    constexpr char MODEL_FILE_PATH[] = "Floor_3.fbx";
 }
+
 Floor::Floor(GameObject* parent)
-	:hFloor_(-1),mapWidth_(-1),mapHeight_(-1)
+    : GameObject(parent, "Floor")
 {
-	CsvReader csvData;
-	csvData.Load("map4.csv");
-	mapWidth_ = csvData.GetWidth();
-	mapHeight_ = csvData.GetHeight();
-
-	// 配列のサイズを確保
-	mapData_ = vector<vector<int>>(mapHeight_, vector<int>(mapWidth_, 0));
-	mapObj_ = vector<vector<int>>(mapHeight_, vector<int>(mapWidth_, 0));
-
-	// 1. CSV からデータの読み込み
-	for (int y = 0; y < mapHeight_; y++)
-	{
-		for (int x = 0; x < mapWidth_; x++)
-		{
-			mapData_[y][x] = csvData.GetValue(x, y);
-		}
-	}
+    LoadMap();
 }
 
 void Floor::Initialize()
 {
-    hFloor_ = Model::Load("Floor_3.fbx");
+    hFloor_ = Model::Load(MODEL_FILE_PATH);
 }
 
 void Floor::Update()
@@ -41,35 +30,88 @@ void Floor::Update()
 
 void Floor::Draw()
 {
-	for (int j = 0;j < mapHeight_;j++)
-	{
-		for (int i = 0;i < mapWidth_;i++)
-		{
-			if (mapData_[j][i] == 1)
-			{
-				Transform tr;
-				tr.position_ = {i-0.0f,0.0f,j-0.0f};
-				Model::SetTransform(hFloor_, tr);
-				Model::Draw(hFloor_);
-			}
-		}
-	}
+    // モデルの読み込みに失敗している場合は描画しない
+    if (hFloor_ < 0)
+    {
+        return;
+    }
+
+    // 事前に保存した座標情報を使用して描画する
+    for (auto& transform : floorTransforms_)
+    {
+        Model::SetTransform(hFloor_, transform);
+        Model::Draw(hFloor_);
+    }
 }
 
 void Floor::Release()
 {
 }
 
-bool Floor::IsFloorAt(float x, float z)
+// CSVから床の配置情報を読み込む
+void Floor::LoadMap()
 {
-	int mapX = static_cast<int>(std::round(x));
-	int mapZ = static_cast<int>(std::round(z));
+    CsvReader csvData;
+    csvData.Load(MAP_FILE_PATH);
 
-	if (mapX < 0 || mapX >= mapWidth_ ||
-		mapZ < 0 || mapZ >= mapHeight_)
-	{
-		return false;
-	}
+    const int width = csvData.GetWidth();
+    const int height = csvData.GetHeight();
 
-	return mapData_[mapZ][mapX] == 1;
+    // 不正なサイズでのメモリ確保を防ぐ
+    if (width <= 0 || height <= 0)
+    {
+        return;
+    }
+
+    mapWidth_ = width;
+    mapHeight_ = height;
+
+    mapData_.assign(
+        mapHeight_,
+        std::vector<int>(mapWidth_, 0)
+    );
+
+    floorTransforms_.clear();
+
+    for (int z = 0; z < mapHeight_; z++)
+    {
+        for (int x = 0; x < mapWidth_; x++)
+        {
+            mapData_[z][x] = csvData.GetValue(x, z);
+
+            if (mapData_[z][x] != FLOOR_TILE)
+            {
+                continue;
+            }
+
+            // 床の位置は変化しないため事前に保存する
+            // 毎フレームの座標生成とマップ走査を省略する
+            Transform transform;
+
+            transform.position_ =
+            {
+                static_cast<float>(x),
+                FLOOR_HEIGHT,
+                static_cast<float>(z)
+            };
+
+            floorTransforms_.push_back(transform);
+        }
+    }
+}
+
+// 指定されたワールド座標に床が存在するか判定する
+bool Floor::IsFloorAt(float x, float z) const
+{
+    const int mapX = static_cast<int>(std::round(x));
+    const int mapZ = static_cast<int>(std::round(z));
+
+    // マップ範囲外へのアクセスを防ぐ
+    if (mapX < 0 || mapX >= mapWidth_ ||
+        mapZ < 0 || mapZ >= mapHeight_)
+    {
+        return false;
+    }
+
+    return mapData_[mapZ][mapX] == FLOOR_TILE;
 }

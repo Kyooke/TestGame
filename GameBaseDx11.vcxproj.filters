@@ -101,6 +101,10 @@
     <ClCompile Include="Player.cpp" />
     <ClCompile Include="Enemy.cpp" />
     <ClCompile Include="Wall.cpp" />
+    <ClCompile Include="Ally.cpp" />
+    <ClCompile Include="AStar.cpp" />
+    <ClCompile Include="Cpu.cpp" />
+    <ClCompile Include="EscapePlayer.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Engine\BoxCollider.h">
@@ -184,6 +188,11 @@
     <ClInclude Include="Wall.h">
       <Filter>リソース ファイル</Filter>
     </ClInclude>
+    <ClInclude Include="Ally.h" />
+    <ClInclude Include="AStar.h" />
+    <ClInclude Include="BehaviorTree.h" />
+    <ClInclude Include="Cpu.h" />
+    <ClInclude Include="EscapePlayer.h" />
   </ItemGroup>
   <ItemGroup>
     <FxCompile Include="Assets\Shader\Simple2D.hlsl">

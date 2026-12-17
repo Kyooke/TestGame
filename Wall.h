@@ -14,12 +14,24 @@ public:
     void Update() override;
     void Draw() override;
     void Release() override;
-    bool IsWallAt(float x, float z);
+
+    // 指定した座標に壁が存在するか判定する
+    bool IsWallAt(float x, float z) const;
 
 private:
-    int hWall_;
-    int wallWidth_, wallHeight_;
+    // CSVから壁の配置情報を読み込む
+    void LoadMap();
+
+    // 壁のモデルハンドル
+    int hWall_ = -1;
+
+    // マップサイズ
+    int wallWidth_ = 0;
+    int wallHeight_ = 0;
+
+    // 壁の存在判定に使用するマップ情報
     std::vector<std::vector<int>> mapData_;
-    std::vector<std::vector<int>> mapObj_;
-    std::vector<Transform> floorTransforms_;
+
+    // 毎フレームの座標生成を省略するための描画情報
+    std::vector<Transform> wallTransforms_;
 };

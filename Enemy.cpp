@@ -1,135 +1,178 @@
 #include "Enemy.h"
-#include "Player.h"
 #include "Floor.h"
-#include"Wall.h"
-
-#include "BehaviorTree.h"
-
+#include "Wall.h"
 #include "Engine/Model.h"
-#include "Engine/Input.h"
 
-#include <cmath>
-#include <random>
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <random>
+#include <utility>
 
 namespace
 {
-    const float SEARCH_INTERVAL = 0.05f;
-    const float PI = 3.14f;
-        
-    // 乱数生成器
-    std::mt19937& GetRandomEngine()
-    {
-        static std::mt19937 mt = []
-            {
-                std::random_device rd;
+    // 初期配置とモデルの設定
+    const XMFLOAT3 INITIAL_POSITION = { 15.0f, 1.0f, 2.0f };
+    const XMFLOAT3 MODEL_SCALE = { 0.5f, 0.5f, 0.5f };
+    const char MODEL_FILE_PATH[] = "Enemy.fbx";
+
+    // 視界の設定（正面から左右45度）
+    const float VIEW_DISTANCE = 20.0f;
+    const float VIEW_ANGLE_COS = 0.7071f;
+    const float SIGHT_CHECK_INTERVAL = 0.1f;
+    const float DIRECTION_EPSILON = 0.001f;
+
+    // 見失った後に追跡を継続するフレーム数
+    const int LOST_TARGET_FRAMES = 60;
+
+    // 逃走者の移動先を予測するための設定
+    const float PREDICTION_FRAMES = 10.0f;
+    const float MAX_PREDICTION_DISTANCE = 2.0f;
+
+    // 経路探索と移動の設定
+    const float COLLISION_MARGIN = 0.02f;
+    const float STRAIGHT_CHECK_INTERVAL = 0.05f;
+    const float CHASE_STOP_DISTANCE = 0.3f;
+    const float PATH_ARRIVAL_DISTANCE = 0.1f;
+    const float MOVE_START_ANGLE = 0.3f;
+    const float DIRECT_FALLBACK_DISTANCE = 2.0f;
+    const std::size_t PATH_LOOK_AHEAD = 6;
+    const int CHASE_RECALC_INTERVAL = 10;
+
+    // 巡回時の経路探索の設定
+    const int UNVISITED_FRAME = -1;
+    const int MIN_PATROL_DISTANCE = 3;
+    const int PATROL_RECALC_INTERVAL = 20;
+    const int MAX_PATROL_PATH_SEARCH = 5;
 
 #ifdef _DEBUG
-                // Debug時の設定
-                const bool USE_FIXED_SEED = true;
+    // デバッグ時は巡回順序を再現できるようにする
+    const bool USE_FIXED_SEED = true;
+    const unsigned int DEBUG_RANDOM_SEED = 12345;
+#endif
 
+    std::mt19937& GetRandomEngine()
+    {
+        static std::mt19937 engine = []()
+            {
+#ifdef _DEBUG
                 if (USE_FIXED_SEED)
                 {
-                    return std::mt19937(12345);
+                    return std::mt19937(DEBUG_RANDOM_SEED);
                 }
-                else
-                {
-                    return std::mt19937(rd());
-                }
-#else
-                // Release時は強制的にランダム
-                return std::mt19937(rd());
 #endif
+                std::random_device rd;
+                return std::mt19937(rd());
             }();
 
-        return mt;
+        return engine;
+    }
+
+    // 高さを除いた平面上の距離を求める
+    float CalculateDistance(float dx, float dz)
+    {
+        return std::sqrt(dx * dx + dz * dz);
+    }
+
+    int ToMapCoordinate(float position)
+    {
+        return static_cast<int>(std::round(position));
     }
 }
 
 Enemy::Enemy(GameObject* parent)
-    : Cpu(parent, "Enemy"),
-    pTarget_(nullptr),
-    wasChasing_(false),
-    currentFrame_(0),
-    patrolGoalX_(-1),
-    patrolGoalZ_(-1),
-    pathIndex_(0),
-    lostTimer_(0)
+    : Cpu(parent, "Enemy")
 {
 }
 
 void Enemy::SetFloor(Floor* floor)
 {
+    Cpu::SetFloor(floor);
+
+    lastVisitedFrame_.clear();
+    ResetPatrolPath();
+    patrolRecalcTimer_ = 0;
+    chaseRecalcTimer_ = 0;
+
     if (floor == nullptr)
     {
         return;
     }
 
-    Cpu::SetFloor(floor);
+    const int width = floor->GetMapWidth();
+    const int height = floor->GetMapHeight();
 
-    int width = floor->GetMapWidth();
-    int height = floor->GetMapHeight();
+    if (width <= 0 || height <= 0)
+    {
+        return;
+    }
 
+    // 床の各マスに対応する巡回履歴を用意する
     lastVisitedFrame_.assign(
-        height,
-        std::vector<int>(width, -1)
-    );
+        height, std::vector<int>(width, UNVISITED_FRAME));
+}
 
-    currentFrame_ = 0;
+void Enemy::AddTarget(GameObject* target)
+{
+    // 同じ対象の重複登録と自分自身の登録を防ぐ
+    if (target == nullptr || target == this)
+    {
+        return;
+    }
+
+    if (std::find(targets_.begin(), targets_.end(), target) == targets_.end())
+    {
+        targets_.push_back(target);
+    }
 }
 
 void Enemy::Initialize()
 {
-    hEnemy_ = Model::Load("Enemy.fbx");
+    hEnemy_ = Model::Load(MODEL_FILE_PATH);
+    transform_.position_ = INITIAL_POSITION;
+    transform_.scale_ = MODEL_SCALE;
 
-    transform_.position_ = { 15.0f,1.0f,2.0f };
-    transform_.scale_ = { 0.5f,0.5f,0.5f };
+    CreateBehaviorTree();
+}
 
-    // ルートノード
+void Enemy::CreateBehaviorTree()
+{
     auto root = std::make_unique<SelectorNode>();
-
-    // 追跡用SequenceNode
     auto chase = std::make_unique<SequenceNode>();
 
-    // Playerが視野内にいるか
-    chase->AddChild(
-        std::make_unique<ConditionNode>(
-            [this]() { return CanSeePlayer(); }
-        )
-    );
+    // 視認中、または見失ってから一定時間内なら追跡を優先する
+    chase->AddChild(std::make_unique<ConditionNode>(
+        [this]() { return ShouldChase(); }));
 
-    // Playerを追跡
-    chase->AddChild(
-        std::make_unique<ActionNode>(
-            [this]() { return ChasePlayer(); }
-        )
-    );
+    chase->AddChild(std::make_unique<ActionNode>(
+        [this]() { return ChaseTarget(); }));
 
-    // 追跡を優先
     root->AddChild(std::move(chase));
 
-    // 追跡できなければ巡回
-    root->AddChild(
-        std::make_unique<ActionNode>(
-            [this]() { return Patrol(); }
-        )
-    );
+    // 追跡する対象がいない場合は巡回する
+    root->AddChild(std::make_unique<ActionNode>(
+        [this]() { return Patrol(); }));
 
-    // ビヘイビアツリーを作成
-    behaviorTree_ = std::make_unique<BehaviorTree>(
-        std::move(root)
-    );
+    behaviorTree_ = std::make_unique<BehaviorTree>(std::move(root));
 }
 
 void Enemy::Update()
 {
-    // 巡回履歴を更新
+    ++currentFrame_;
+
+    if (chaseRecalcTimer_ > 0)
+    {
+        --chaseRecalcTimer_;
+    }
+
+    if (patrolRecalcTimer_ > 0)
+    {
+        --patrolRecalcTimer_;
+    }
+
     UpdatePatrolHistory();
 
-    // 追跡対象の移動情報を更新
-    UpdateTargetInfo();
-
-    // ビヘイビアツリーを実行
+    // 視界判定と行動選択はビヘイビアツリー内で行う
     if (behaviorTree_ != nullptr)
     {
         behaviorTree_->Update();
@@ -151,27 +194,22 @@ void Enemy::Release()
 
 void Enemy::UpdatePatrolHistory()
 {
-    currentFrame_++;
-
-    int x = static_cast<int>(
-        std::round(transform_.position_.x)
-        );
-
-    int z = static_cast<int>(
-        std::round(transform_.position_.z)
-        );
-
-    int width = pFloor_->GetMapWidth();
-    int height = pFloor_->GetMapHeight();
-
-    if (x < 0 || x >= width || z < 0 || z >= height)
+    if (pFloor_ == nullptr || lastVisitedFrame_.empty())
     {
         return;
     }
 
-    if (pFloor_->IsFloorAt(
-        static_cast<float>(x),
-        static_cast<float>(z)))
+    const int x = ToMapCoordinate(transform_.position_.x);
+    const int z = ToMapCoordinate(transform_.position_.z);
+
+    if (x < 0 || z < 0 ||
+        static_cast<std::size_t>(z) >= lastVisitedFrame_.size() ||
+        static_cast<std::size_t>(x) >= lastVisitedFrame_[z].size())
+    {
+        return;
+    }
+
+    if (pFloor_->IsFloorAt(static_cast<float>(x), static_cast<float>(z)))
     {
         lastVisitedFrame_[z][x] = currentFrame_;
     }
@@ -179,303 +217,104 @@ void Enemy::UpdatePatrolHistory()
 
 bool Enemy::CheckSight()
 {
-    const float VIEW_DISTANCE = 5.0f;
+    isTargetVisible_ = false;
 
-    // 最も近い逃走者を探す
-    GameObject* nearTarget = nullptr;
-    float nearestDistance = VIEW_DISTANCE;
-
-    // 全ての追跡対象を確認
-    for (GameObject* target : targets_)
-    {
-        if (target == nullptr)
-        {
-            continue;
-        }
-
-        XMFLOAT3 targetPos = target->GetPosition();
-
-        float dx = targetPos.x - transform_.position_.x;
-        float dz = targetPos.z - transform_.position_.z;
-
-        float distance = sqrtf(dx * dx + dz * dz);
-
-        // 視認距離の判定
-        if (!IsInViewDistance(distance))
-        {
-            continue;
-        }
-
-        // 方向を正規化
-        dx /= distance;
-        dz /= distance;
-
-        // 視野角の判定
-        if (!IsInViewAngle(dx, dz))
-        {
-            continue;
-        }
-
-        // 壁の判定
-        if (IsBlockedByWall(dx, dz, distance))
-        {
-            continue;
-        }
-
-        // 最も近い相手を記録
-        if (distance < nearestDistance)
-        {
-            nearestDistance = distance;
-            nearTarget = target;
-        }
-    }
-
-    // 見つかった場合だけ追跡対象を更新
-    if (nearTarget != nullptr)
-    {
-        pTarget_ = nearTarget;
-        return true;
-    }
-
-    return false;
-}
-
-bool Enemy::CanSeePlayer()
-{
-    // 視界内に追跡対象がいるか確認
-    if (CheckSight())
-    {
-        lostTimer_ = 60;
-        wasChasing_ = true;
-        return true;
-    }
-
-    // 見失っても一定時間は追跡を続ける
-    if (lostTimer_ > 0)
-    {
-        lostTimer_--;
-        wasChasing_ = true;
-        return true;
-    }
-
-    // 完全に見失った場合
-    if (wasChasing_)
-    {
-        ResetChase();
-    }
-
-    return false;
-}
-
-// Playerを追跡する処理
-
-NodeStatus Enemy::ChasePlayer()
-{
-    if (pTarget_ == nullptr || pFloor_ == nullptr || pWall_ == nullptr)
-    {
-        return NodeStatus::Failure;
-    }
-
-    // 追跡対象の予測位置を取得
-    XMFLOAT3 playerPos = GetPredictedTargetPosition();
-
-    // Playerとの距離
-    float playerDx = playerPos.x - transform_.position_.x;
-    float playerDz = playerPos.z - transform_.position_.z;
-
-    float playerDistance = sqrtf(
-        playerDx * playerDx + playerDz * playerDz
-    );
-
-    // Playerに到着したら停止
-    if (playerDistance < 0.3f)
-    {
-        path_.clear();
-        pathIndex_ = 0;
-
-        return NodeStatus::Running;
-    }
-
-    // 追跡経路を更新
-    UpdateChasePath(playerPos);
-
-    // 経路が見つからなかった
-    if (path_.empty())
-    {
-        return NodeStatus::Running;
-    }
-
-    // 経路に沿って移動
-    MoveAlongPath();
-
-    return NodeStatus::Running;
-}
-
-NodeStatus Enemy::Patrol()
-{
-    if (pFloor_ == nullptr || pWall_ == nullptr)
-    {
-        return NodeStatus::Failure;
-    }
-
-    // 巡回目的地がなければ選択
-    if (path_.empty() || pathIndex_ >= static_cast<int>(path_.size()))
-    {
-        if (!SelectPatrolGoal())
-        {
-            return NodeStatus::Running;
-        }
-    }
-
-    // 現在の目的地
-    const Node& target = path_[pathIndex_];
-
-    float dx = static_cast<float>(target.x) - transform_.position_.x;
-    float dz = static_cast<float>(target.z) - transform_.position_.z;
-
-    float distance = std::sqrt(dx * dx + dz * dz);
-
-    // 目的地に到着したら次のマスへ
-    if (distance < 0.1f)
-    {
-        pathIndex_++;
-
-        // 経路の最後まで到着
-        if (pathIndex_ >= static_cast<int>(path_.size()))
-        {
-            path_.clear();
-            patrolGoalX_ = -1;
-            patrolGoalZ_ = -1;
-        }
-
-        return NodeStatus::Running;
-    }
-
-    // 目的地の方向を計算
-    float targetAngle = std::atan2(dx, dz);
-
-    // 目的地までの方向に進める距離を確認
-    float moveDistance = CheckMoveDistance(targetAngle);
-
-    // 目的地への移動が難しい場合は経路を再探索
-    if (moveDistance < 0.3f)
-    {
-        ResetPatrolPath();
-        return NodeStatus::Running;
-    }
-
-    // 巡回経路に沿って移動
-    MoveAlongPatrolPath(targetAngle);
-
-    return NodeStatus::Running;
-}
-
-bool Enemy::SelectPatrolGoal()
-{
-    if (pFloor_ == nullptr || pWall_ == nullptr)
-        return false;
-
-    // 現在位置をマス座標に変換
-    int currentX = static_cast<int>(
-        std::round(transform_.position_.x)
-        );
-
-    int currentZ = static_cast<int>(
-        std::round(transform_.position_.z)
-        );
-
-    // 巡回目的地の候補を取得
-    std::vector<std::pair<int, int>> candidates =
-        GetPatrolCandidates(currentX, currentZ);
-
-    // 候補から巡回目的地を決定
-    return TrySetPatrolGoal(
-        candidates,
-        currentX,
-        currentZ
-    );
-}
-
-void Enemy::UpdateTargetInfo()
-{
-    // 追跡対象ごとの移動速度を計算
-    for (GameObject* target : targets_)
-    {
-        if (target == nullptr)
-        {
-            continue;
-        }
-
-        // 対象ごとの移動情報を取得
-        TargetInfo& info = targetInfos_[target];
-
-        XMFLOAT3 currentPosition = target->GetPosition();
-
-        if (info.initialized)
-        {
-            // 前フレームからの移動量を計算
-            info.velocity.x =
-                currentPosition.x - info.previousPosition.x;
-
-            info.velocity.y =
-                currentPosition.y - info.previousPosition.y;
-
-            info.velocity.z =
-                currentPosition.z - info.previousPosition.z;
-        }
-        else
-        {
-            // 初回は位置だけ保存
-            info.initialized = true;
-            info.velocity = { 0.0f, 0.0f, 0.0f };
-        }
-
-        // 現在位置を保存
-        info.previousPosition = currentPosition;
-    }
-}
-
-bool Enemy::IsInViewDistance(float distance)
-{
-    const float VIEW_DISTANCE = 20.0f;
-
-    return distance > 0.0f && distance <= VIEW_DISTANCE;
-}
-
-bool Enemy::IsInViewAngle(float dx, float dz)
-{
-    // Enemyの正面方向
-    float frontX = sinf(directionAngle_);
-    float frontZ = cosf(directionAngle_);
-
-    // 内積による視野角判定
-    float dot = frontX * dx + frontZ * dz;
-
-    // 左右45度以内
-    return dot >= 0.7071f;
-}
-
-bool Enemy::IsBlockedByWall(
-    float dx,
-    float dz,
-    float distance)
-{
+    // 壁の情報がない場合は遮蔽の確認ができない
     if (pWall_ == nullptr)
     {
         return false;
     }
 
-    const int steps = static_cast<int>(distance / 0.1f);
+    GameObject* nearestTarget = nullptr;
+    float nearestDistance = VIEW_DISTANCE;
+    XMFLOAT3 nearestPosition = { 0.0f, 0.0f, 0.0f };
 
-    for (int i = 1; i < steps; i++)
+    for (GameObject* target : targets_)
     {
-        float t = static_cast<float>(i) / steps;
+        if (target == nullptr)
+        {
+            continue;
+        }
 
-        float checkX =
-            transform_.position_.x + dx * distance * t;
+        const XMFLOAT3 position = target->GetPosition();
+        const float dx = position.x - transform_.position_.x;
+        const float dz = position.z - transform_.position_.z;
+        const float distance = CalculateDistance(dx, dz);
 
-        float checkZ =
-            transform_.position_.z + dz * distance * t;
+        if (distance > VIEW_DISTANCE)
+        {
+            continue;
+        }
+
+        // 同じ位置にいる場合は方向の正規化を行わない
+        if (distance > DIRECTION_EPSILON)
+        {
+            const float directionX = dx / distance;
+            const float directionZ = dz / distance;
+
+            if (!IsInViewAngle(directionX, directionZ) ||
+                IsBlockedByWall(directionX, directionZ, distance))
+            {
+                continue;
+            }
+        }
+
+        // 視認できた対象だけの移動情報を記録する
+        RecordTargetInfo(target, position);
+
+        if (nearestTarget == nullptr || distance < nearestDistance)
+        {
+            nearestTarget = target;
+            nearestDistance = distance;
+            nearestPosition = position;
+        }
+    }
+
+    if (nearestTarget == nullptr)
+    {
+        return false;
+    }
+
+    // 追跡対象が変わった場合は以前の経路を破棄する
+    if (pTarget_ != nearestTarget)
+    {
+        ResetPath();
+    }
+
+    pTarget_ = nearestTarget;
+    lastSeenTargetPosition_ = nearestPosition;
+    isTargetVisible_ = true;
+
+    return true;
+}
+
+bool Enemy::IsInViewAngle(float dx, float dz) const
+{
+    const float frontX = std::sin(directionAngle_);
+    const float frontZ = std::cos(directionAngle_);
+
+    // 正面方向と対象への単位ベクトルの内積で視野角を判定する
+    const float dot = frontX * dx + frontZ * dz;
+    return dot >= VIEW_ANGLE_COS;
+}
+
+bool Enemy::IsBlockedByWall(float dx, float dz, float distance) const
+{
+    if (pWall_ == nullptr)
+    {
+        return true;
+    }
+
+    // 対象までの直線上を一定間隔で調査する
+    // 壁が存在する場合は、視野角内でも発見できない
+    const int steps = static_cast<int>(
+        std::ceil(distance / SIGHT_CHECK_INTERVAL));
+
+    for (int i = 1; i < steps; ++i)
+    {
+        const float t = static_cast<float>(i) / steps;
+        const float checkX = transform_.position_.x + dx * distance * t;
+        const float checkZ = transform_.position_.z + dz * distance * t;
 
         if (pWall_->IsWallAt(checkX, checkZ))
         {
@@ -486,179 +325,183 @@ bool Enemy::IsBlockedByWall(
     return false;
 }
 
-void Enemy::ResetChase()
+void Enemy::RecordTargetInfo(GameObject* target, const XMFLOAT3& position)
 {
-    // 追跡経路をリセット
-    path_.clear();
-    pathIndex_ = 0;
+    TargetInfo& info = targetInfos_[target];
 
-    // 巡回目的地をリセット
-    patrolGoalX_ = -1;
-    patrolGoalZ_ = -1;
+    // 連続して視認した場合のみ1フレーム当たりの移動量を計算する
+    // 再発見時に、見失っていた間の移動量を速度として扱わない
+    if (info.lastSeenFrame == currentFrame_ - 1 &&
+        info.lastSeenFrame != UNVISITED_FRAME)
+    {
+        info.velocity.x = position.x - info.previousPosition.x;
+        info.velocity.y = position.y - info.previousPosition.y;
+        info.velocity.z = position.z - info.previousPosition.z;
+    }
+    else
+    {
+        info.velocity = { 0.0f, 0.0f, 0.0f };
+    }
 
-    // 追跡対象を解除
-    pTarget_ = nullptr;
+    info.previousPosition = position;
+    info.lastSeenFrame = currentFrame_;
+}
 
-    // 追跡状態を解除
-    wasChasing_ = false;
+bool Enemy::ShouldChase()
+{
+    if (CheckSight())
+    {
+        if (!wasChasing_)
+        {
+            // 巡回経路を追跡に流用しない
+            ResetPatrolPath();
+            chaseRecalcTimer_ = 0;
+        }
+
+        lostTimer_ = LOST_TARGET_FRAMES;
+        wasChasing_ = true;
+        return true;
+    }
+
+    // 視界外では最後に目撃した位置のみを使用して追跡する
+    if (wasChasing_ && pTarget_ != nullptr && lostTimer_ > 0)
+    {
+        --lostTimer_;
+        return true;
+    }
+
+    if (wasChasing_)
+    {
+        ResetChase();
+    }
+
+    return false;
 }
 
 XMFLOAT3 Enemy::GetPredictedTargetPosition()
 {
-    XMFLOAT3 playerPos = pTarget_->GetPosition();
+    // 見失った後に対象の現在位置を取得しない
+    if (!isTargetVisible_)
+    {
+        return lastSeenTargetPosition_;
+    }
 
-    // 追跡対象の移動速度を取得
-    auto it = targetInfos_.find(pTarget_);
+    const auto it = targetInfos_.find(pTarget_);
 
     if (it == targetInfos_.end())
     {
-        return playerPos;
+        return lastSeenTargetPosition_;
     }
 
-    const float PREDICTION_FRAMES = 10.0f;
-    const float MAX_PREDICTION_DISTANCE = 2.0f;
+    const XMFLOAT3& velocity = it->second.velocity;
+    float predictionX = velocity.x * PREDICTION_FRAMES;
+    float predictionZ = velocity.z * PREDICTION_FRAMES;
 
-    XMFLOAT3 velocity = it->second.velocity;
+    const float distance = CalculateDistance(predictionX, predictionZ);
 
-    // 予測位置を計算
-    XMFLOAT3 predictedPos = playerPos;
-
-    predictedPos.x += velocity.x * PREDICTION_FRAMES;
-    predictedPos.z += velocity.z * PREDICTION_FRAMES;
-
-    // 予測距離を制限
-    float predictionX = predictedPos.x - playerPos.x;
-    float predictionZ = predictedPos.z - playerPos.z;
-
-    float predictionDistance = std::sqrt(
-        predictionX * predictionX +
-        predictionZ * predictionZ
-    );
-
-    if (predictionDistance > MAX_PREDICTION_DISTANCE)
+    // 過度な先回りを防ぐため予測距離を制限する
+    if (distance > MAX_PREDICTION_DISTANCE)
     {
-        float scale =
-            MAX_PREDICTION_DISTANCE / predictionDistance;
-
-        predictedPos.x = playerPos.x + predictionX * scale;
-        predictedPos.z = playerPos.z + predictionZ * scale;
+        const float scale = MAX_PREDICTION_DISTANCE / distance;
+        predictionX *= scale;
+        predictionZ *= scale;
     }
 
-    // 予測位置をマス座標に変換
-    int predictedX = static_cast<int>(
-        std::round(predictedPos.x)
-        );
+    XMFLOAT3 predictedPosition = lastSeenTargetPosition_;
+    predictedPosition.x += predictionX;
+    predictedPosition.z += predictionZ;
 
-    int predictedZ = static_cast<int>(
-        std::round(predictedPos.z)
-        );
-
-    // マップ範囲を取得
-    int width = pFloor_->GetMapWidth();
-    int height = pFloor_->GetMapHeight();
-
-    // マップ内か確認
-    bool isInsideMap =
-        predictedX >= 0 &&
-        predictedX < width &&
-        predictedZ >= 0 &&
-        predictedZ < height;
-
-    // 床と壁を確認
-    bool isValidPosition = false;
-
-    if (isInsideMap)
+    // 予測位置が壁や床の外にある場合は実際の目撃位置を使用する
+    if (CanStandAt(predictedPosition.x, predictedPosition.z, COLLISION_MARGIN))
     {
-        isValidPosition =
-            pFloor_->IsFloorAt(
-                static_cast<float>(predictedX),
-                static_cast<float>(predictedZ)
-            )
-            &&
-            !pWall_->IsWallAt(
-                static_cast<float>(predictedX),
-                static_cast<float>(predictedZ)
-            )
-            &&
-            CanStandAt(
-                predictedPos.x,
-                predictedPos.z,
-                0.02f
-            );
+        return predictedPosition;
     }
 
-    // 安全な位置なら予測位置を採用
-    if (isValidPosition)
+    return lastSeenTargetPosition_;
+}
+
+NodeStatus Enemy::ChaseTarget()
+{
+    if (pTarget_ == nullptr || pFloor_ == nullptr || pWall_ == nullptr)
     {
-        playerPos = predictedPos;
+        return NodeStatus::Failure;
     }
 
-    return playerPos;
+    const float observedDistance = CalculateDistance(
+        lastSeenTargetPosition_.x - transform_.position_.x,
+        lastSeenTargetPosition_.z - transform_.position_.z);
+
+    // 実際の目撃位置に到着した場合は停止する
+    if (observedDistance < CHASE_STOP_DISTANCE)
+    {
+        ResetPath();
+        return NodeStatus::Running;
+    }
+
+    XMFLOAT3 targetPosition = GetPredictedTargetPosition();
+
+    // 予測位置だけに到着して停止することを防ぐ
+    if (CalculateDistance(
+        targetPosition.x - transform_.position_.x,
+        targetPosition.z - transform_.position_.z) < CHASE_STOP_DISTANCE)
+    {
+        targetPosition = lastSeenTargetPosition_;
+    }
+
+    UpdateChasePath(targetPosition);
+    MoveAlongPath(targetPosition);
+
+    return NodeStatus::Running;
 }
 
 void Enemy::UpdateChasePath(const XMFLOAT3& targetPos)
 {
-    // 現在位置とゴール位置をマス座標に変換
-    int startX = static_cast<int>(
-        std::round(transform_.position_.x)
-        );
+    const int goalX = ToMapCoordinate(targetPos.x);
+    const int goalZ = ToMapCoordinate(targetPos.z);
 
-    int startZ = static_cast<int>(
-        std::round(transform_.position_.z)
-        );
+    const bool goalChanged = path_.empty() ||
+        path_.back().x != goalX || path_.back().z != goalZ;
 
-    int goalX = static_cast<int>(
-        std::round(targetPos.x)
-        );
-
-    int goalZ = static_cast<int>(
-        std::round(targetPos.z)
-        );
-
-    // 経路がない、またはゴールが変わったら再計算
-    if (path_.empty() ||
-        path_.back().x != goalX ||
-        path_.back().z != goalZ)
+    // ゴールが変化しても毎フレームA*を実行しない
+    // 再計算までは既存の経路を使用する
+    if (!goalChanged || chaseRecalcTimer_ > 0)
     {
-        path_ = astar_.FindPath(
-            pFloor_,
-            pWall_,
-            startX,
-            startZ,
-            goalX,
-            goalZ
-        );
-
-        pathIndex_ = 0;
+        return;
     }
+
+    const int startX = ToMapCoordinate(transform_.position_.x);
+    const int startZ = ToMapCoordinate(transform_.position_.z);
+
+    chaseRecalcTimer_ = CHASE_RECALC_INTERVAL;
+    ResetPath();
+
+    path_ = astar_.FindPath(
+        pFloor_, pWall_, startX, startZ, goalX, goalZ);
+
+    shouldSmoothPath_ = !path_.empty();
 }
 
 bool Enemy::CanMoveStraight(float targetX, float targetZ)
 {
-    const float margin = 0.02f;
+    const float dx = targetX - transform_.position_.x;
+    const float dz = targetZ - transform_.position_.z;
+    const float distance = CalculateDistance(dx, dz);
 
-    float dx = targetX - transform_.position_.x;
-    float dz = targetZ - transform_.position_.z;
-
-    float distance = sqrtf(dx * dx + dz * dz);
-
-    int steps = static_cast<int>(
-        std::ceil(distance / SEARCH_INTERVAL)
-        );
+    int steps = static_cast<int>(std::ceil(distance / STRAIGHT_CHECK_INTERVAL));
 
     if (steps < 1)
     {
         steps = 1;
     }
 
-    for (int i = 1; i <= steps; i++)
+    // キャラクターの幅を含めて、直線上の移動可能性を確認する
+    for (int i = 1; i <= steps; ++i)
     {
-        float t = static_cast<float>(i) / steps;
+        const float t = static_cast<float>(i) / steps;
+        const float x = transform_.position_.x + dx * t;
+        const float z = transform_.position_.z + dz * t;
 
-        float checkX = transform_.position_.x + dx * t;
-        float checkZ = transform_.position_.z + dz * t;
-
-        if (!CanStandAt(checkX, checkZ, margin))
+        if (!CanStandAt(x, z, COLLISION_MARGIN))
         {
             return false;
         }
@@ -667,212 +510,264 @@ bool Enemy::CanMoveStraight(float targetX, float targetZ)
     return true;
 }
 
-void Enemy::MoveAlongPath()
+void Enemy::AdvanceReachedNodes(float arrivalDistance)
 {
-    // 現在位置に近い経路ノードを飛ばす
-    while (pathIndex_ < static_cast<int>(path_.size()))
+    const std::size_t previousIndex = pathIndex_;
+
+    while (pathIndex_ < path_.size())
     {
-        float dx =
-            path_[pathIndex_].x - transform_.position_.x;
+        const Node& node = path_[pathIndex_];
+        const float dx = static_cast<float>(node.x) - transform_.position_.x;
+        const float dz = static_cast<float>(node.z) - transform_.position_.z;
 
-        float dz =
-            path_[pathIndex_].z - transform_.position_.z;
-
-        float distance = sqrtf(dx * dx + dz * dz);
-
-        if (distance < 0.05f)
-        {
-            pathIndex_++;
-        }
-        else
+        if (CalculateDistance(dx, dz) >= arrivalDistance)
         {
             break;
         }
+
+        ++pathIndex_;
     }
 
-    // 経路の最後まで到着
-    if (pathIndex_ >= static_cast<int>(path_.size()))
+    if (pathIndex_ != previousIndex)
     {
-        return;
-    }
-
-    // A*の経路上で直線移動できる最も遠いノードを探す
-    int targetIndex = pathIndex_;
-
-    for (int i = pathIndex_; i < static_cast<int>(path_.size()); i++)
-    {
-        if (CanMoveStraight(path_[i].x, path_[i].z))
-        {
-            targetIndex = i;
-        }
-    }
-
-    // 飛ばしたノードを経路上で通過済みにする
-    pathIndex_ = targetIndex;
-
-    // 選択したノードへの方向を計算
-    float dx =
-        path_[pathIndex_].x - transform_.position_.x;
-
-    float dz =
-        path_[pathIndex_].z - transform_.position_.z;
-
-    float distance = sqrtf(dx * dx + dz * dz);
-
-    if (distance > 0.001f)
-    {
-        // 目標角度を計算
-        float targetAngle = atan2f(dx, dz);
-
-        // 徐々に旋回
-        Rotate(targetAngle);
-
-        // 現在向いている方向へ移動
-        Move(directionAngle_);
+        shouldSmoothPath_ = true;
     }
 }
 
-void Enemy::ResetPatrolPath()
+void Enemy::MoveAlongPath(const XMFLOAT3& targetPos)
 {
-    // 経路をリセット
-    path_.clear();
-    pathIndex_ = 0;
+    AdvanceReachedNodes(PATH_ARRIVAL_DISTANCE);
 
-    // 巡回目的地をリセット
-    patrolGoalX_ = -1;
-    patrolGoalZ_ = -1;
-
-    // 障害物回避状態を解除
-    isAvoiding_ = false;
-}
-
-void Enemy::MoveAlongPatrolPath(float targetAngle)
-{
-    if (isAvoiding_)
+    if (pathIndex_ >= path_.size())
     {
-        Rotate(avoidTargetAngle_);
+        // A*のゴールは整数座標なので、最後は実際の目標位置へ近づく
+        // 直線移動できない場合は次の再探索に任せる
+        const float distance = CalculateDistance(
+            targetPos.x - transform_.position_.x,
+            targetPos.z - transform_.position_.z);
 
-        if (CheckMoveDistance(directionAngle_) >= 0.05f)
+        if (distance <= DIRECT_FALLBACK_DISTANCE &&
+            CanMoveStraight(targetPos.x, targetPos.z))
         {
-            Move(directionAngle_);
+            if (!MoveToward(targetPos.x, targetPos.z))
+            {
+                ResetPath();
+            }
         }
         else
         {
-            AvoidObstacle();
+            ResetPath();
         }
 
-        float difference = avoidTargetAngle_ - directionAngle_;
-
-        while (difference > PI)
-            difference -= 2.0f * PI;
-
-        while (difference < -PI)
-            difference += 2.0f * PI;
-
-        if (std::fabs(difference) < 0.1f && !IsObstacleAhead())
-        {
-            isAvoiding_ = false;
-        }
+        return;
     }
-    else
+
+    // 経路生成時やノード到着時だけ、近くのノードの短縮を試みる
+    // 経路全体を毎フレーム調査する処理を避ける
+    if (shouldSmoothPath_)
     {
-        Rotate(targetAngle);
+        const std::size_t remaining = path_.size() - 1 - pathIndex_;
+        const std::size_t last = pathIndex_ +
+            (std::min)(remaining, PATH_LOOK_AHEAD);
 
-        // 目標方向との角度差を計算
-        float difference = targetAngle - directionAngle_;
-
-        while (difference > PI)
-            difference -= 2.0f * PI;
-
-        while (difference < -PI)
-            difference += 2.0f * PI;
-
-        // ある程度目標方向を向いてから移動
-        if (std::fabs(difference) < 0.3f)
+        for (std::size_t i = last; i > pathIndex_; --i)
         {
-            Move(directionAngle_);
+            if (CanMoveStraight(
+                static_cast<float>(path_[i].x),
+                static_cast<float>(path_[i].z)))
+            {
+                pathIndex_ = i;
+                break;
+            }
         }
+
+        shouldSmoothPath_ = false;
+    }
+
+    const Node& node = path_[pathIndex_];
+
+    if (!MoveToward(static_cast<float>(node.x), static_cast<float>(node.z)))
+    {
+        // 移動できない経路を使い続けず、再探索する
+        ResetPath();
     }
 }
 
-std::vector<std::pair<int, int>> Enemy::GetPatrolCandidates(
-    int currentX,
-    int currentZ
-)
+bool Enemy::MoveToward(float targetX, float targetZ)
 {
-    int width = pFloor_->GetMapWidth();
-    int height = pFloor_->GetMapHeight();
+    const float dx = targetX - transform_.position_.x;
+    const float dz = targetZ - transform_.position_.z;
 
-    std::vector<std::pair<int, int>> candidates;
-
-    // 未訪問マスを候補にする
-    for (int z = 0; z < height; z++)
+    if (CalculateDistance(dx, dz) <= DIRECTION_EPSILON)
     {
-        for (int x = 0; x < width; x++)
+        return true;
+    }
+
+    const float targetAngle = std::atan2(dx, dz);
+    Rotate(targetAngle);
+
+    // 大きく方向がずれている間は旋回を優先する
+    // 角で意図しない方向へ移動することを防ぐ
+    if (std::fabs(NormalizeAngle(targetAngle - directionAngle_)) >= MOVE_START_ANGLE)
+    {
+        return true;
+    }
+
+    return Move(directionAngle_);
+}
+
+NodeStatus Enemy::Patrol()
+{
+    if (pFloor_ == nullptr || pWall_ == nullptr || lastVisitedFrame_.empty())
+    {
+        return NodeStatus::Failure;
+    }
+
+    if (path_.empty() || pathIndex_ >= path_.size())
+    {
+        ResetPath();
+
+        if (patrolRecalcTimer_ > 0 || !SelectPatrolGoal())
         {
-            if (!pFloor_->IsFloorAt((float)x, (float)z))
-                continue;
-
-            if (pWall_->IsWallAt((float)x, (float)z))
-                continue;
-
-            int distance =
-                abs(x - currentX) + abs(z - currentZ);
-
-            if (distance < 3)
-                continue;
-
-            if (lastVisitedFrame_[z][x] != -1)
-                continue;
-
-            candidates.push_back({ x, z });
+            return NodeStatus::Running;
         }
     }
+
+    AdvanceReachedNodes(PATH_ARRIVAL_DISTANCE);
+
+    if (pathIndex_ >= path_.size())
+    {
+        ResetPatrolPath();
+        return NodeStatus::Running;
+    }
+
+    const Node& node = path_[pathIndex_];
+
+    if (!MoveToward(static_cast<float>(node.x), static_cast<float>(node.z)))
+    {
+        // 通れない経路は破棄して新しい巡回先を選ぶ
+        ResetPatrolPath();
+        patrolRecalcTimer_ = PATROL_RECALC_INTERVAL;
+    }
+
+    return NodeStatus::Running;
+}
+
+std::vector<std::pair<int, int>> Enemy::GetPatrolCandidates(int currentX, int currentZ)
+{
+    std::vector<std::pair<int, int>> candidates;
+
+    const int width = pFloor_->GetMapWidth();
+    const int height = pFloor_->GetMapHeight();
+
+    for (int z = 0; z < height; ++z)
+    {
+        for (int x = 0; x < width; ++x)
+        {
+            if (!pFloor_->IsFloorAt(static_cast<float>(x), static_cast<float>(z)) ||
+                pWall_->IsWallAt(static_cast<float>(x), static_cast<float>(z)))
+            {
+                continue;
+            }
+
+            const int distance = std::abs(x - currentX) + std::abs(z - currentZ);
+
+            if (distance < MIN_PATROL_DISTANCE)
+            {
+                continue;
+            }
+
+            candidates.emplace_back(x, z);
+        }
+    }
+
+    // 同じ訪問履歴を持つ候補の順序にランダム性を持たせる
+    std::shuffle(candidates.begin(), candidates.end(), GetRandomEngine());
+
+    // 未訪問(-1)を最優先し、次に訪問から長く経過したマスを優先する
+    // stable_sortで同じ履歴の候補についてはランダムな順番を維持する
+    std::stable_sort(candidates.begin(), candidates.end(),
+        [this](const std::pair<int, int>& a, const std::pair<int, int>& b)
+        {
+            return lastVisitedFrame_[a.second][a.first] <
+                lastVisitedFrame_[b.second][b.first];
+        });
 
     return candidates;
 }
 
-bool Enemy::TrySetPatrolGoal(
-    const std::vector<std::pair<int, int>>& candidates,
-    int currentX,
-    int currentZ
-)
+bool Enemy::SelectPatrolGoal()
 {
-    if (candidates.empty())
-        return false;
+    const int currentX = ToMapCoordinate(transform_.position_.x);
+    const int currentZ = ToMapCoordinate(transform_.position_.z);
 
-    // 候補をランダムな順番にする
-    std::vector<std::pair<int, int>> shuffledCandidates = candidates;
+    patrolRecalcTimer_ = PATROL_RECALC_INTERVAL;
 
-    std::shuffle(
-        shuffledCandidates.begin(),
-        shuffledCandidates.end(),
-        GetRandomEngine()
-    );
-
-    // 経路が見つかった候補を目的地にする
-    for (const auto& candidate : shuffledCandidates)
+    if (patrolCandidates_.empty())
     {
+        patrolCandidates_ = GetPatrolCandidates(currentX, currentZ);
+        patrolCandidateIndex_ = 0;
+    }
+
+    // 到達できない候補が多数あっても、一度にA*を実行しすぎない
+    // 残りの候補は次回の更新周期に引き継ぐ
+    for (int attempt = 0;
+        attempt < MAX_PATROL_PATH_SEARCH &&
+        patrolCandidateIndex_ < patrolCandidates_.size();
+        ++attempt)
+    {
+        const auto& candidate = patrolCandidates_[patrolCandidateIndex_++];
+
         std::vector<Node> newPath = astar_.FindPath(
-            pFloor_,
-            pWall_,
-            currentX,
-            currentZ,
-            candidate.first,
-            candidate.second
-        );
+            pFloor_, pWall_, currentX, currentZ,
+            candidate.first, candidate.second);
 
         if (!newPath.empty())
         {
             path_ = std::move(newPath);
             pathIndex_ = 0;
-
-            patrolGoalX_ = candidate.first;
-            patrolGoalZ_ = candidate.second;
-
+            ResetPatrolCandidates();
             return true;
         }
     }
 
+    // 全候補を試しても到達できない場合は、次回候補を作り直す
+    if (patrolCandidateIndex_ >= patrolCandidates_.size())
+    {
+        ResetPatrolCandidates();
+    }
+
     return false;
+}
+
+void Enemy::ResetPath()
+{
+    path_.clear();
+    pathIndex_ = 0;
+    shouldSmoothPath_ = false;
+}
+
+void Enemy::ResetPatrolCandidates()
+{
+    patrolCandidates_.clear();
+    patrolCandidateIndex_ = 0;
+}
+
+void Enemy::ResetPatrolPath()
+{
+    ResetPath();
+    ResetPatrolCandidates();
+    isAvoiding_ = false;
+}
+
+void Enemy::ResetChase()
+{
+    ResetPatrolPath();
+
+    pTarget_ = nullptr;
+    isTargetVisible_ = false;
+    wasChasing_ = false;
+    lostTimer_ = 0;
+    chaseRecalcTimer_ = 0;
+    patrolRecalcTimer_ = 0;
 }

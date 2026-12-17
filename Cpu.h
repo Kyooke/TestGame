@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include "Engine/GameObject.h"
@@ -8,6 +7,7 @@
 class Floor;
 class Wall;
 
+// 鬼と逃走者が共通して使用する移動・衝突判定クラス
 class Cpu : public GameObject
 {
 public:
@@ -18,10 +18,7 @@ public:
     void Draw() override;
     void Release() override;
 
-    // ==============================
-    // 床・壁の設定
-    // ==============================
-
+    // 床・壁の情報を設定する
     void SetFloor(Floor* floor)
     {
         pFloor_ = floor;
@@ -33,44 +30,32 @@ public:
     }
 
 protected:
-
-    // ==============================
-    // 共通情報
-    // ==============================
-
-    // 移動方向（ラジアン）
+    // 現在の移動方向（ラジアン）
     float directionAngle_;
 
-    // 床・壁の情報
+    // 移動・衝突判定に使用するマップ情報
     Floor* pFloor_;
     Wall* pWall_;
 
-
-    // ==============================
-    // 移動処理
-    // ==============================
-
+    // 指定方向へ移動し、実際に移動できたかを返す
     bool Move(float angle);
+
+    // 指定した角度へ徐々に旋回する
     void Rotate(float targetAngle);
 
+    // 角度を-PIからPIの範囲に収める
+    static float NormalizeAngle(float angle);
 
-    // ==============================
-    // 衝突判定
-    // ==============================
-
+    // キャラクターが指定位置に立てるか判定する
     bool CanStandAt(float x, float z, float margin);
 
-
-    // ==============================
-    // 障害物回避
-    // ==============================
-
+    // 周囲を調べて障害物を回避する方向を決定する
     void AvoidObstacle();
 
     // 指定方向の通行可能距離を調べる
     float CheckMoveDistance(float angle);
 
-    // 前方に障害物があるか確認
+    // 前方に障害物があるか確認する
     bool IsObstacleAhead();
 
     // 障害物回避時の目標角度
@@ -79,14 +64,13 @@ protected:
     // 障害物回避中か
     bool isAvoiding_;
 
-
 private:
-
-    // ==============================
-    // 移動設定
-    // ==============================
-
+    // 1回の更新で移動する距離
     float moveSpeed_;
+
+    // 1回の更新で旋回する角度
     float rotateSpeed_;
+
+    // 衝突判定に使用するキャラクターの半径相当の幅
     float halfSize_;
 };
