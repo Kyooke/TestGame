@@ -10,6 +10,7 @@ class Enemy;
 class Ally;
 class EscapePlayer;
 class HunterPlayer;
+class TitleScene;
 
 class PlayScene : public GameObject
 {
@@ -28,8 +29,10 @@ private:
     EscapePlayer* pEscapePlayer_ = nullptr;
     HunterPlayer* pHunterPlayer_ = nullptr;
     Enemy* pEnemy_ = nullptr;
+	TitleScene* pTitleScene_ = nullptr;
 
     std::vector<Ally*> allies_;
 
     static constexpr int ALLY_MAX = 10;
+    void UpdateAllyEnemies();
 };

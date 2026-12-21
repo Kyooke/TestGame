@@ -382,53 +382,41 @@ NodeStatus Ally::LookAround()
 
 bool Ally::CanSeeEnemy()
 {
-    if (pEnemy_ == nullptr || pWall_ == nullptr)
+    const XMFLOAT3 pos = GetPosition();
+
+    GameObject* bestEnemy = nullptr;
+    float bestDistanceSq =
+        (std::numeric_limits<float>::max)();
+
+    for (GameObject* enemy : enemies_)
     {
-        return false;
-    }
-
-    const XMFLOAT3 allyPos = GetPosition();
-    const XMFLOAT3 enemyPos = pEnemy_->GetPosition();
-    const float dx = enemyPos.x - allyPos.x;
-    const float dz = enemyPos.z - allyPos.z;
-    const float distance = DistanceXZ(dx, dz);
-
-    if (distance < DIRECTION_EPSILON)
-    {
-        return true;
-    }
-
-    const float forwardX = std::sin(directionAngle_);
-    const float forwardZ = std::cos(directionAngle_);
-    const float toEnemyX = dx / distance;
-    const float toEnemyZ = dz / distance;
-    const float dot = forwardX * toEnemyX + forwardZ * toEnemyZ;
-
-    // 近距離にいる鬼や近づいてくる鬼は視野の外でも検知する
-    const bool isNear = distance <= NEAR_DETECT_DISTANCE;
-    bool isApproaching = false;
-    if (distance <= APPROACH_DETECT_DISTANCE)
-    {
-        const float approachSpeed = -(enemyVelocity_.x * toEnemyX + enemyVelocity_.z * toEnemyZ);
-        isApproaching = approachSpeed > APPROACH_SPEED_THRESHOLD;
-    }
-
-    if (!isNear && !isApproaching && dot < std::cos(kAllyFovHalfAngle))
-    {
-        return false;
-    }
-
-    // 自分と鬼の間に壁があれば視認できない
-    for (float d = SIGHT_CHECK_INTERVAL; d < distance; d += SIGHT_CHECK_INTERVAL)
-    {
-        const float checkX = allyPos.x + toEnemyX * d;
-        const float checkZ = allyPos.z + toEnemyZ * d;
-        if (pWall_->IsWallAt(checkX, checkZ))
+        if (!CanSeeEnemyObject(enemy))
         {
-            return false;
+            continue;
+        }
+
+        const XMFLOAT3 enemyPos = enemy->GetPosition();
+
+        const float dx = enemyPos.x - pos.x;
+        const float dz = enemyPos.z - pos.z;
+        const float distanceSq = dx * dx + dz * dz;
+
+        if (distanceSq < bestDistanceSq)
+        {
+            bestDistanceSq = distanceSq;
+            bestEnemy = enemy;
         }
     }
-    return true;
+
+    if (bestEnemy != nullptr && pEnemy_ != bestEnemy)
+    {
+        pEnemy_ = bestEnemy;
+        isEnemyPositionInitialized_ = false;
+        enemyVelocity_ = { 0.0f, 0.0f, 0.0f };
+        shouldRecalculateEscape_ = true;
+    }
+
+    return bestEnemy != nullptr;
 }
 
 void Ally::UpdateEnemyMovement()
@@ -916,4 +904,54 @@ GameObject* Ally::SelectHuntTarget()
     }
 
     return targets[hunterIndex % targets.size()];
+}
+
+bool Ally::CanSeeEnemyObject(GameObject* enemy) 
+{
+    if (enemy == nullptr || pWall_ == nullptr ||
+        enemy == this || !enemy->IsEntered() || enemy->IsDead())
+    {
+        return false;
+    }
+
+    const XMFLOAT3 pos = GetPosition();
+    const XMFLOAT3 enemyPos = enemy->GetPosition();
+
+    const float dx = enemyPos.x - pos.x;
+    const float dz = enemyPos.z - pos.z;
+    const float distance = DistanceXZ(dx, dz);
+
+    if (distance < DIRECTION_EPSILON)
+    {
+        return true;
+    }
+
+    const float dirX = dx / distance;
+    const float dirZ = dz / distance;
+
+    const float dot =
+        std::sin(directionAngle_) * dirX +
+        std::cos(directionAngle_) * dirZ;
+
+    // 近距離なら視野角外でも検知する
+    if (distance > NEAR_DETECT_DISTANCE &&
+        dot < std::cos(kAllyFovHalfAngle))
+    {
+        return false;
+    }
+
+    // 壁による遮蔽を確認する
+    for (float d = SIGHT_CHECK_INTERVAL;
+        d < distance;
+        d += SIGHT_CHECK_INTERVAL)
+    {
+        if (pWall_->IsWallAt(
+            pos.x + dirX * d,
+            pos.z + dirZ * d))
+        {
+            return false;
+        }
+    }
+
+    return true;
 }

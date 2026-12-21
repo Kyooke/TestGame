@@ -12,6 +12,7 @@
 #include <random>
 #include <utility>
 #include <limits>
+
 namespace
 {
     // 初期配置とモデルの設定

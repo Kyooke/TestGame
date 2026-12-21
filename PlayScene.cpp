@@ -6,12 +6,15 @@
 #include "HunterPlayer.h"
 #include "Enemy.h"
 #include "Ally.h"
+#include"TitleScene.h"
+#include "Engine/SceneManager.h"
 
 #include <algorithm>
 #include <random>
 #include <cmath>
 #include <utility>
 #include <vector>
+#include <limits>
 
 PlayScene::PlayScene(GameObject* parent)
     : GameObject(parent, "PlayScene")
@@ -97,9 +100,32 @@ void PlayScene::Initialize()
         randomEngine);
 
     // 候補数を超えて生成しない
-    const std::size_t count = (std::min)(
-        static_cast<std::size_t>(ALLY_MAX),
-        spawnPositions.size());
+    std::size_t count;
+    TitleScene* titleScene = dynamic_cast<TitleScene*>(GetRootJob()->FindChildObject("TitleScene"));
+
+	//プレイヤーが鬼の場合は、最大数の10体仲間を生成する
+	if (titleScene != nullptr)
+    {
+        if (titleScene->IsHanter())
+        {
+            count = (std::min)(
+                static_cast<std::size_t>(ALLY_MAX),
+                spawnPositions.size());
+        }
+        //プレイヤーが逃走者の場合は、9体の仲間を生成する
+        else
+        {
+            count = (std::min)(
+                static_cast<std::size_t>(ALLY_MAX - 1),
+                spawnPositions.size());
+        }
+    }
+    else
+    {
+        count = (std::min)(
+            static_cast<std::size_t>(ALLY_MAX - 1),
+            spawnPositions.size());
+    }
 
     for (std::size_t i = 0; i < count; ++i)
     {
@@ -132,6 +158,7 @@ void PlayScene::Update()
 {
     if (pPlayer_ == pEscapePlayer_ &&
         pEscapePlayer_ != nullptr &&
+        pHunterPlayer_ != nullptr &&
         pEscapePlayer_->IsOni())
     {
         pHunterPlayer_->SetPosition(
@@ -147,16 +174,9 @@ void PlayScene::Update()
         pHunterPlayer_->Visible();
 
         pPlayer_ = pHunterPlayer_;
-
-        // 全逃走者にプレイヤーの鬼を通知する
-        for (Ally* ally : allies_)
-        {
-            if (ally != nullptr && !ally->IsOni())
-            {
-                ally->SetEnemy(pHunterPlayer_);
-            }
-        }
     }
+
+    UpdateAllyEnemies();
 }
 
 void PlayScene::Draw()
@@ -165,4 +185,36 @@ void PlayScene::Draw()
 
 void PlayScene::Release()
 {
+}
+
+void PlayScene::UpdateAllyEnemies()
+{
+    std::vector<GameObject*> enemies;
+
+    if (pEnemy_ != nullptr)
+    {
+        enemies.push_back(pEnemy_);
+    }
+
+    if (pPlayer_ == pHunterPlayer_ &&
+        pHunterPlayer_ != nullptr)
+    {
+        enemies.push_back(pHunterPlayer_);
+    }
+
+    for (Ally* ally : allies_)
+    {
+        if (ally != nullptr && ally->IsOni())
+        {
+            enemies.push_back(ally);
+        }
+    }
+
+    for (Ally* ally : allies_)
+    {
+        if (ally != nullptr && !ally->IsOni())
+        {
+            ally->SetEnemies(enemies);
+        }
+    }
 }

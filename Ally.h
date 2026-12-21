@@ -41,6 +41,11 @@ public:
         }
     }
 
+    void SetEnemies(const std::vector<GameObject*>& enemies)
+    {
+        enemies_ = enemies;
+    }
+
 private:
     bool isOni_ = false;
     int hHunter_ = -1;
@@ -55,6 +60,10 @@ private:
     // 基本情報
     int hAlly_ = -1;
     GameObject* pEnemy_ = nullptr;
+
+    std::vector<GameObject*> enemies_;
+
+    bool CanSeeEnemyObject(GameObject* enemy);
 
     // ビヘイビアツリーと行動処理
     std::unique_ptr<BehaviorTree> behaviorTree_;
