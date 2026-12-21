@@ -1,4 +1,7 @@
-#include "Enemy.h"
+﻿#include "Enemy.h"
+#include "BehaviorTree.h"
+#include "Ally.h"
+#include "EscapePlayer.h"
 #include "Floor.h"
 #include "Wall.h"
 #include "Engine/Model.h"
@@ -8,7 +11,7 @@
 #include <cstdlib>
 #include <random>
 #include <utility>
-
+#include <limits>
 namespace
 {
     // 初期配置とモデルの設定
@@ -156,29 +159,6 @@ void Enemy::CreateBehaviorTree()
     behaviorTree_ = std::make_unique<BehaviorTree>(std::move(root));
 }
 
-void Enemy::Update()
-{
-    ++currentFrame_;
-
-    if (chaseRecalcTimer_ > 0)
-    {
-        --chaseRecalcTimer_;
-    }
-
-    if (patrolRecalcTimer_ > 0)
-    {
-        --patrolRecalcTimer_;
-    }
-
-    UpdatePatrolHistory();
-
-    // 視界判定と行動選択はビヘイビアツリー内で行う
-    if (behaviorTree_ != nullptr)
-    {
-        behaviorTree_->Update();
-    }
-}
-
 void Enemy::Draw()
 {
     if (hEnemy_ >= 0)
@@ -217,74 +197,65 @@ void Enemy::UpdatePatrolHistory()
 
 bool Enemy::CheckSight()
 {
-    isTargetVisible_ = false;
-
-    // 壁の情報がない場合は遮蔽の確認ができない
-    if (pWall_ == nullptr)
-    {
-        return false;
-    }
-
-    GameObject* nearestTarget = nullptr;
-    float nearestDistance = VIEW_DISTANCE;
-    XMFLOAT3 nearestPosition = { 0.0f, 0.0f, 0.0f };
+    GameObject* nearTarget = nullptr;
+    float nearestDistance = (std::numeric_limits<float>::max)();
 
     for (GameObject* target : targets_)
     {
-        if (target == nullptr)
+        if (target == nullptr || target == this ||
+            !target->IsEntered() || target->IsDead())
         {
             continue;
         }
 
-        const XMFLOAT3 position = target->GetPosition();
-        const float dx = position.x - transform_.position_.x;
-        const float dz = position.z - transform_.position_.z;
+        if (auto* ally = dynamic_cast<Ally*>(target))
+        {
+            if (ally->IsOni()) continue;
+        }
+        if (auto* player = dynamic_cast<EscapePlayer*>(target))
+        {
+            if (player->IsOni()) continue;
+        }
+
+        const XMFLOAT3 targetPos = target->GetPosition();
+        const float dx = targetPos.x - transform_.position_.x;
+        const float dz = targetPos.z - transform_.position_.z;
         const float distance = CalculateDistance(dx, dz);
 
-        if (distance > VIEW_DISTANCE)
+        if (distance >= DIRECTION_EPSILON)
         {
-            continue;
+            if (distance > VIEW_DISTANCE) continue;
+
+            const float dirX = dx / distance;
+            const float dirZ = dz / distance;
+
+            if (!IsInViewAngle(dirX, dirZ)) continue;
+            if (IsBlockedByWall(dirX, dirZ, distance)) continue;
         }
 
-        // 同じ位置にいる場合は方向の正規化を行わない
-        if (distance > DIRECTION_EPSILON)
+        if (distance < nearestDistance)
         {
-            const float directionX = dx / distance;
-            const float directionZ = dz / distance;
-
-            if (!IsInViewAngle(directionX, directionZ) ||
-                IsBlockedByWall(directionX, directionZ, distance))
-            {
-                continue;
-            }
-        }
-
-        // 視認できた対象だけの移動情報を記録する
-        RecordTargetInfo(target, position);
-
-        if (nearestTarget == nullptr || distance < nearestDistance)
-        {
-            nearestTarget = target;
             nearestDistance = distance;
-            nearestPosition = position;
+            nearTarget = target;
         }
     }
 
-    if (nearestTarget == nullptr)
+    if (nearTarget == nullptr)
     {
+        isTargetVisible_ = false;
         return false;
     }
 
-    // 追跡対象が変わった場合は以前の経路を破棄する
-    if (pTarget_ != nearestTarget)
+    if (pTarget_ != nearTarget)
     {
         ResetPath();
+        chaseRecalcTimer_ = 0;
     }
 
-    pTarget_ = nearestTarget;
-    lastSeenTargetPosition_ = nearestPosition;
+    pTarget_ = nearTarget;
+    lastSeenTargetPosition_ = nearTarget->GetPosition();
     isTargetVisible_ = true;
-
+    RecordTargetInfo(nearTarget, lastSeenTargetPosition_);
     return true;
 }
 
@@ -347,8 +318,27 @@ void Enemy::RecordTargetInfo(GameObject* target, const XMFLOAT3& position)
     info.lastSeenFrame = currentFrame_;
 }
 
+void Enemy::Update()
+{
+    ++currentFrame_;
+    if (patrolRecalcTimer_ > 0) --patrolRecalcTimer_;
+    if (chaseRecalcTimer_ > 0) --chaseRecalcTimer_;
+
+    UpdatePatrolHistory();
+
+    if (behaviorTree_ != nullptr)
+    {
+        behaviorTree_->Update();
+    }
+}
+
 bool Enemy::ShouldChase()
 {
+    if (pTarget_ != nullptr && (!pTarget_->IsEntered() || pTarget_->IsDead()))
+    {
+        ResetChase();
+    }
+
     if (CheckSight())
     {
         if (!wasChasing_)
@@ -427,12 +417,47 @@ NodeStatus Enemy::ChaseTarget()
         return NodeStatus::Failure;
     }
 
+    // 視認中の対象と同じマスに入ったら鬼化を通知する
+    if (isTargetVisible_)
+    {
+        const XMFLOAT3 targetPos = pTarget_->GetPosition();
+        const XMFLOAT3 myPos = GetPosition();
+        if (std::round(myPos.x) == std::round(targetPos.x) &&
+            std::round(myPos.z) == std::round(targetPos.z))
+        {
+            if (auto* ally = dynamic_cast<Ally*>(pTarget_))
+            {
+                ally->BecomeOni();
+                ResetChase();
+                return NodeStatus::Success;
+            }
+            if (auto* player = dynamic_cast<EscapePlayer*>(pTarget_))
+            {
+                player->BecomeOni();
+                ResetChase();
+                return NodeStatus::Success;
+            }
+        }
+    }
+
     const float observedDistance = CalculateDistance(
         lastSeenTargetPosition_.x - transform_.position_.x,
         lastSeenTargetPosition_.z - transform_.position_.z);
 
-    // 実際の目撃位置に到着した場合は停止する
-    if (observedDistance < CHASE_STOP_DISTANCE)
+    // マスの境界付近では停止距離に入っても同じマスとは限らない
+    if (isTargetVisible_ && observedDistance < CHASE_STOP_DISTANCE)
+    {
+        const float dx = lastSeenTargetPosition_.x - transform_.position_.x;
+        const float dz = lastSeenTargetPosition_.z - transform_.position_.z;
+        if (observedDistance > DIRECTION_EPSILON)
+        {
+            Rotate(std::atan2(dx, dz));
+            Move(directionAngle_);
+        }
+        return NodeStatus::Running;
+    }
+
+    if (!isTargetVisible_ && observedDistance < CHASE_STOP_DISTANCE)
     {
         ResetPath();
         return NodeStatus::Running;

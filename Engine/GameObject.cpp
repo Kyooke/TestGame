@@ -293,6 +293,8 @@ GameObject * GameObject::GetRootJob()
 
 void GameObject::UpdateSub()
 {
+	if (!IsEntered() || IsDead()) return;
+
 	Update();
 	Transform();
 
@@ -303,7 +305,7 @@ void GameObject::UpdateSub()
 
 	for (auto it = childList_.begin(); it != childList_.end();)
 	{
-		if ((*it)->IsDead() == true)
+		if ((*it)->IsDead())
 		{
 			(*it)->ReleaseSub();
 			SAFE_DELETE(*it);
@@ -311,28 +313,28 @@ void GameObject::UpdateSub()
 		}
 		else
 		{
-			//当たり判定
-			(*it)->Collision(GetParent());
-			it++;
+			if ((*it)->IsEntered())
+			{
+				(*it)->Collision(GetParent());
+			}
+			++it;
 		}
 	}
 }
 
 void GameObject::DrawSub()
 {
+	if (!IsVisibled() || IsDead()) return;
+
 	Draw();
 
-
-	//リリース時は削除
 #ifdef _DEBUG
-		//コリジョンの描画
 	if (Direct3D::isDrawCollision_)
 	{
 		CollisionDraw();
 	}
 #endif
 
-	//その子オブジェクトの描画処理
 	for (auto it = childList_.begin(); it != childList_.end(); it++)
 	{
 		(*it)->DrawSub();

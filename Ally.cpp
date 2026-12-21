@@ -1,6 +1,8 @@
-#include "Ally.h"
+﻿#include "Ally.h"
+#include "BehaviorTree.h"
 #include "Engine/Model.h"
 #include "Enemy.h"
+#include "EscapePlayer.h"
 #include "Wall.h"
 #include "Floor.h"
 
@@ -14,38 +16,38 @@
 namespace
 {
     // 今回は既存の角度・距離・評価の設定を維持する
-    const float PI = 3.14f;
-    const float COLLISION_MARGIN = 0.02f;
-    const float MIN_MOVE_DISTANCE = 0.3f;
-    const float DIRECTION_EPSILON = 0.001f;
-    const float PATH_ARRIVAL_DISTANCE = 0.15f;
+    constexpr float kAllyPi = 3.14f;
+    constexpr float COLLISION_MARGIN = 0.02f;
+    constexpr float MIN_MOVE_DISTANCE = 0.3f;
+    constexpr float DIRECTION_EPSILON = 0.001f;
+    constexpr float PATH_ARRIVAL_DISTANCE = 0.15f;
 
     // 視界と接近検知の設定
-    const float NEAR_DETECT_DISTANCE = 5.0f;
-    const float APPROACH_DETECT_DISTANCE = 8.0f;
-    const float APPROACH_SPEED_THRESHOLD = 0.01f;
-    const float FOV_HALF_ANGLE = PI * 100.0f / 180.0f;
-    const float SIGHT_CHECK_INTERVAL = 0.1f;
+    constexpr float NEAR_DETECT_DISTANCE = 5.0f;
+    constexpr float APPROACH_DETECT_DISTANCE = 8.0f;
+    constexpr float APPROACH_SPEED_THRESHOLD = 0.01f;
+    constexpr float kAllyFovHalfAngle = kAllyPi * 100.0f / 180.0f;
+    constexpr float SIGHT_CHECK_INTERVAL = 0.1f;
 
     // 逃走経路の危険性判定
-    const int ESCAPE_PATH_LOOK_AHEAD = 6;
-    const float DANGEROUS_DISTANCE_RATIO = 0.7f;
+    constexpr int ESCAPE_PATH_LOOK_AHEAD = 6;
+    constexpr float DANGEROUS_DISTANCE_RATIO = 0.7f;
 
     // 鬼の移動予測に使用するフレーム数
-    const float DEFAULT_PREDICTION_FRAMES = 5.0f;
-    const float MIN_PREDICTION_FRAMES = 3.0f;
-    const float MAX_PREDICTION_FRAMES = 15.0f;
-    const float PREDICTION_TIME_RATIO = 0.25f;
+    constexpr float DEFAULT_PREDICTION_FRAMES = 5.0f;
+    constexpr float MIN_PREDICTION_FRAMES = 3.0f;
+    constexpr float MAX_PREDICTION_FRAMES = 15.0f;
+    constexpr float PREDICTION_TIME_RATIO = 0.25f;
 
     // 逃げ道を調べる方向と距離
-    const int DIRECTION_COUNT = 8;
-    const float DIAGONAL = 0.7071f;
-    const float CLEARANCE_CHECK_STEP = 0.5f;
-    const float CLEARANCE_CHECK_DISTANCE = 2.0f;
-    const float OPEN_DIRECTION_DISTANCE = 1.9f;
-    const float MIN_ESCAPE_GOAL_DISTANCE = 3.0f;
+    constexpr int DIRECTION_COUNT = 8;
+    constexpr float DIAGONAL = 0.7071f;
+    constexpr float CLEARANCE_CHECK_STEP = 0.5f;
+    constexpr float CLEARANCE_CHECK_DISTANCE = 2.0f;
+    constexpr float OPEN_DIRECTION_DISTANCE = 1.9f;
+    constexpr float MIN_ESCAPE_GOAL_DISTANCE = 3.0f;
 
-    const float DIRECTIONS[DIRECTION_COUNT][2] =
+    constexpr float DIRECTIONS[DIRECTION_COUNT][2] =
     {
         { 1.0f, 0.0f },
         { -1.0f, 0.0f },
@@ -58,26 +60,26 @@ namespace
     };
 
     // 逃走先の評価に使用する重み
-    const float CLEARANCE_WEIGHT = 0.8f;
-    const float OPEN_DIRECTION_WEIGHT = 2.0f;
-    const int DEAD_END_DIRECTION_COUNT = 2;
-    const int NARROW_DIRECTION_COUNT = 3;
-    const float DEAD_END_PENALTY = 10.0f;
-    const float NARROW_SPACE_PENALTY = 4.0f;
-    const float ENEMY_DISTANCE_WEIGHT = 0.5f;
-    const float ALLY_DISTANCE_WEIGHT = 0.1f;
-    const float ESCAPE_DIRECTION_WEIGHT = 2.0f;
+    constexpr float CLEARANCE_WEIGHT = 0.8f;
+    constexpr float OPEN_DIRECTION_WEIGHT = 2.0f;
+    constexpr int DEAD_END_DIRECTION_COUNT = 2;
+    constexpr int NARROW_DIRECTION_COUNT = 3;
+    constexpr float DEAD_END_PENALTY = 10.0f;
+    constexpr float NARROW_SPACE_PENALTY = 4.0f;
+    constexpr float ENEMY_DISTANCE_WEIGHT = 0.5f;
+    constexpr float ALLY_DISTANCE_WEIGHT = 0.1f;
+    constexpr float ESCAPE_DIRECTION_WEIGHT = 2.0f;
 
     // A*はスコア上位の候補だけに実行する
-    const std::size_t MAX_ESCAPE_PATH_SEARCH = 5;
-    const float FIRST_DIRECTION_WEIGHT = 10.0f;
-    const float MINIMUM_ENEMY_DISTANCE_WEIGHT = 2.0f;
-    const float ARRIVAL_ADVANTAGE_WEIGHT = 3.0f;
-    const float UNREACHABLE_ENEMY_ADVANTAGE = 10.0f;
+    constexpr std::size_t MAX_ESCAPE_PATH_SEARCH = 5;
+    constexpr float FIRST_DIRECTION_WEIGHT = 10.0f;
+    constexpr float MINIMUM_ENEMY_DISTANCE_WEIGHT = 2.0f;
+    constexpr float ARRIVAL_ADVANTAGE_WEIGHT = 3.0f;
+    constexpr float UNREACHABLE_ENEMY_ADVANTAGE = 10.0f;
 
     // 通常巡回・見渡しの設定
-    const int PATROL_DIRECTION_INTERVAL = 120;
-    const float LOOK_ANGLE_TOLERANCE = 0.05f;
+    constexpr int PATROL_DIRECTION_INTERVAL = 120;
+    constexpr float LOOK_ANGLE_TOLERANCE = 0.05f;
 
     // XZ平面上の距離を取得する
     float DistanceXZ(float dx, float dz)
@@ -85,17 +87,17 @@ namespace
         return std::sqrt(dx * dx + dz * dz);
     }
 
-    // 角度差を -PI ～ PI に収める
+    // 角度差を -kAllyPi ～ kAllyPi に収める
     // Cpuの共通化まではAlly内で管理する
     float NormalizeLookAngle(float angle)
     {
-        while (angle > PI)
+        while (angle > kAllyPi)
         {
-            angle -= 2.0f * PI;
+            angle -= 2.0f * kAllyPi;
         }
-        while (angle < -PI)
+        while (angle < -kAllyPi)
         {
-            angle += 2.0f * PI;
+            angle += 2.0f * kAllyPi;
         }
         return angle;
     }
@@ -121,38 +123,44 @@ void Ally::CreateBehaviorTree()
     // 鬼を発見したら巡回よりも逃走開始を優先する
     auto escapeStart = std::make_unique<SequenceNode>();
     escapeStart->AddChild(std::make_unique<ConditionNode>([this]()
-        {
-            return isEnemyDetected_ && !isEscaping_;
-        }));
+    {
+        return isEnemyDetected_ && !isEscaping_;
+    }));
     escapeStart->AddChild(std::make_unique<ActionNode>([this]()
-        {
-            return StartEscape();
-        }));
+    {
+        return StartEscape();
+    }));
     root->AddChild(std::move(escapeStart));
 
     // 逃走状態が続いている間は通常巡回へ戻らない
     auto escape = std::make_unique<SequenceNode>();
     escape->AddChild(std::make_unique<ConditionNode>([this]()
-        {
-            return isEscaping_;
-        }));
+    {
+        return isEscaping_;
+    }));
     escape->AddChild(std::make_unique<ActionNode>([this]()
-        {
-            return Escape();
-        }));
+    {
+        return Escape();
+    }));
     root->AddChild(std::move(escape));
 
     // 逃走する必要がない場合は巡回する
     root->AddChild(std::make_unique<ActionNode>([this]()
-        {
-            return Patrol();
-        }));
+    {
+        return Patrol();
+    }));
 
     behaviorTree_ = std::make_unique<BehaviorTree>(std::move(root));
 }
 
 void Ally::Update()
 {
+    if (isOni_)
+    {
+        UpdateHunt();
+        return;
+    }
+
     // 床と壁が設定された後、静的な逃げ道の評価を一度だけ計算する
     BuildEscapeMap();
 
@@ -182,12 +190,13 @@ void Ally::Update()
 
 void Ally::Draw()
 {
-    if (hAlly_ < 0)
+    const int model = isOni_ && hHunter_ >= 0 ? hHunter_ : hAlly_;
+    if (model < 0)
     {
         return;
     }
-    Model::SetTransform(hAlly_, transform_);
-    Model::Draw(hAlly_);
+    Model::SetTransform(model, transform_);
+    Model::Draw(model);
 }
 
 void Ally::Release()
@@ -316,14 +325,14 @@ NodeStatus Ally::Patrol()
         isLookingAround_ = true;
         lookAroundPhase_ = LookAroundPhase::Right;
         lookAroundStartAngle_ = directionAngle_;
-        lookAroundTargetAngle_ = lookAroundStartAngle_ + PI / 2.0f;
+        lookAroundTargetAngle_ = lookAroundStartAngle_ + kAllyPi / 2.0f;
         return NodeStatus::Running;
     }
     --patrolLookTimer_;
 
     if (patrolTimer_ <= 0)
     {
-        patrolTargetAngle_ = static_cast<float>(std::rand()) / RAND_MAX * (2.0f * PI);
+        patrolTargetAngle_ = static_cast<float>(std::rand()) / RAND_MAX * (2.0f * kAllyPi);
         patrolTimer_ = PATROL_DIRECTION_INTERVAL + std::rand() % PATROL_DIRECTION_INTERVAL;
     }
     --patrolTimer_;
@@ -356,7 +365,7 @@ NodeStatus Ally::LookAround()
     {
     case LookAroundPhase::Right:
         lookAroundPhase_ = LookAroundPhase::Left;
-        lookAroundTargetAngle_ = lookAroundStartAngle_ - PI / 2.0f;
+        lookAroundTargetAngle_ = lookAroundStartAngle_ - kAllyPi / 2.0f;
         break;
     case LookAroundPhase::Left:
         lookAroundPhase_ = LookAroundPhase::Front;
@@ -404,7 +413,7 @@ bool Ally::CanSeeEnemy()
         isApproaching = approachSpeed > APPROACH_SPEED_THRESHOLD;
     }
 
-    if (!isNear && !isApproaching && dot < std::cos(FOV_HALF_ANGLE))
+    if (!isNear && !isApproaching && dot < std::cos(kAllyFovHalfAngle))
     {
         return false;
     }
@@ -466,7 +475,7 @@ void Ally::CalculateEscapeDirection()
     // 鬼の予測位置から遠ざかる方向を逃走方向とする
     const XMFLOAT3 predictedEnemyPos = PredictEnemyPosition(predictionFrames);
     escapeTargetAngle_ = std::atan2(allyPos.x - predictedEnemyPos.x,
-        allyPos.z - predictedEnemyPos.z);
+                                    allyPos.z - predictedEnemyPos.z);
 }
 
 XMFLOAT3 Ally::PredictEnemyPosition(float predictionFrames)
@@ -540,8 +549,8 @@ float Ally::CalculateEscapeSpaceScore(int x, int z)
     {
         float directionClearance = 0.0f;
         for (float dist = CLEARANCE_CHECK_STEP;
-            dist <= CLEARANCE_CHECK_DISTANCE;
-            dist += CLEARANCE_CHECK_STEP)
+             dist <= CLEARANCE_CHECK_DISTANCE;
+             dist += CLEARANCE_CHECK_STEP)
         {
             const float checkX = static_cast<float>(x) + DIRECTIONS[i][0] * dist;
             const float checkZ = static_cast<float>(z) + DIRECTIONS[i][1] * dist;
@@ -591,7 +600,7 @@ std::vector<Ally::EscapeCandidate> Ally::GetEscapeCandidates(
         }
 
         const float enemyDistance = DistanceXZ(static_cast<float>(cell.x) - enemyPos.x,
-            static_cast<float>(cell.z) - enemyPos.z);
+                                               static_cast<float>(cell.z) - enemyPos.z);
         const float goalAngle = std::atan2(allyDx, allyDz);
         const float directionScore = std::cos(goalAngle - escapeTargetAngle_);
 
@@ -610,7 +619,7 @@ float Ally::CalculateEscapePathScore(
     const std::vector<Node>& allyPath,
     const std::vector<Node>& enemyPath,
     const XMFLOAT3& allyPos,
-    const XMFLOAT3& enemyPos) const
+    const XMFLOAT3& enemyPos)
 {
     const float allyPathLength = astar_.GetPathLength(allyPath);
     float arrivalAdvantage = UNREACHABLE_ENEMY_ADVANTAGE;
@@ -633,7 +642,7 @@ float Ally::CalculateEscapePathScore(
     for (const Node& node : allyPath)
     {
         const float distance = DistanceXZ(static_cast<float>(node.x) - enemyPos.x,
-            static_cast<float>(node.z) - enemyPos.z);
+                                          static_cast<float>(node.z) - enemyPos.z);
         minimumEnemyDistance = (std::min)(minimumEnemyDistance, distance);
     }
 
@@ -736,4 +745,175 @@ void Ally::FollowEscapePath()
     isAvoiding_ = false;
     Rotate(std::atan2(dx, dz));
     Move(directionAngle_);
+}
+
+void Ally::BecomeOni()
+{
+    if (isOni_)
+    {
+        return;
+    }
+
+    hHunter_ = Model::Load("Enemy.fbx");
+    isOni_ = true;
+    ResetEscape();
+    pHuntTarget_ = nullptr;
+    huntPath_.clear();
+    huntPathIndex_ = 0;
+    huntRecalcTimer_ = 0;
+}
+
+void Ally::UpdateHunt()
+{
+    if (pFloor_ == nullptr || pWall_ == nullptr)
+    {
+        return;
+    }
+    const XMFLOAT3 pos = GetPosition();
+    GameObject* nearest = SelectHuntTarget();
+    float bestDistance = (std::numeric_limits<float>::max)();
+
+    if (nearest != pHuntTarget_)
+    {
+        pHuntTarget_ = nearest;
+        huntPath_.clear();
+        huntPathIndex_ = 0;
+        huntRecalcTimer_ = 0;
+    }
+    if (pHuntTarget_ == nullptr)
+    {
+        // 追跡対象がいない間は鬼として巡回する
+        Patrol();
+        return;
+    }
+
+    const XMFLOAT3 targetPos = pHuntTarget_->GetPosition();
+    if (std::round(pos.x) == std::round(targetPos.x) &&
+        std::round(pos.z) == std::round(targetPos.z))
+    {
+        for (Ally* ally : huntAllies_)
+        {
+            if (ally != nullptr && static_cast<GameObject*>(ally) == pHuntTarget_)
+            {
+                ally->BecomeOni();
+                pHuntTarget_ = nullptr;
+                return;
+            }
+        }
+        if (huntPlayer_ != nullptr &&
+            static_cast<GameObject*>(huntPlayer_) == pHuntTarget_)
+        {
+            huntPlayer_->BecomeOni();
+            pHuntTarget_ = nullptr;
+            return;
+        }
+    }
+
+    if (huntRecalcTimer_ > 0)
+    {
+        --huntRecalcTimer_;
+    }
+    if (huntRecalcTimer_ <= 0)
+    {
+        huntPath_ = astar_.FindPath(pFloor_, pWall_,
+            static_cast<int>(std::round(pos.x)),
+            static_cast<int>(std::round(pos.z)),
+            static_cast<int>(std::round(targetPos.x)),
+            static_cast<int>(std::round(targetPos.z)));
+        huntPathIndex_ = 0;
+        if (!huntPath_.empty() &&
+            huntPath_[0].x == static_cast<int>(std::round(pos.x)) &&
+            huntPath_[0].z == static_cast<int>(std::round(pos.z)))
+        {
+            huntPathIndex_ = 1;
+        }
+        huntRecalcTimer_ = 10;
+    }
+
+    float dx = targetPos.x - pos.x;
+    float dz = targetPos.z - pos.z;
+    while (huntPathIndex_ < huntPath_.size())
+    {
+        const Node& node = huntPath_[huntPathIndex_];
+        dx = static_cast<float>(node.x) - pos.x;
+        dz = static_cast<float>(node.z) - pos.z;
+        if (DistanceXZ(dx, dz) >= 0.15f)
+        {
+            break;
+        }
+        ++huntPathIndex_;
+    }
+    if (huntPathIndex_ >= huntPath_.size())
+    {
+        dx = targetPos.x - pos.x;
+        dz = targetPos.z - pos.z;
+        // 経路がないときは壁を越えて移動しない
+        const float angle = std::atan2(dx, dz);
+        if (DistanceXZ(dx, dz) > CheckMoveDistance(angle))
+        {
+            AvoidObstacle();
+            Rotate(avoidTargetAngle_);
+            Move(directionAngle_);
+            return;
+        }
+    }
+    if (DistanceXZ(dx, dz) > DIRECTION_EPSILON)
+    {
+        Rotate(std::atan2(dx, dz));
+        Move(directionAngle_);
+    }
+}
+
+GameObject* Ally::SelectHuntTarget()
+{
+    std::vector<GameObject*> targets;
+    std::size_t hunterIndex = 0;
+
+    for (Ally* ally : huntAllies_)
+    {
+        if (ally == nullptr || !ally->IsEntered() || ally->IsDead())
+        {
+            continue;
+        }
+
+        if (ally == this)
+        {
+            continue;
+        }
+
+        if (ally->IsOni())
+        {
+            continue;
+        }
+
+        targets.push_back(ally);
+    }
+
+    for (Ally* ally : huntAllies_)
+    {
+        if (ally == this)
+        {
+            break;
+        }
+
+        if (ally != nullptr && ally->IsOni())
+        {
+            ++hunterIndex;
+        }
+    }
+
+    if (huntPlayer_ != nullptr &&
+        huntPlayer_->IsEntered() &&
+        !huntPlayer_->IsDead() &&
+        !huntPlayer_->IsOni())
+    {
+        targets.push_back(huntPlayer_);
+    }
+
+    if (targets.empty())
+    {
+        return nullptr;
+    }
+
+    return targets[hunterIndex % targets.size()];
 }

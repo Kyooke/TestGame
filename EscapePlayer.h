@@ -6,13 +6,13 @@ class EscapePlayer : public Player
 public:
     EscapePlayer(GameObject* parent);
 
-    void Initialize() override;
     void Update() override;
-    void Draw() override;
-    void Release() override;
-
     bool IsOni() const { return isOni_; }
 
+    void BecomeOni()
+    {
+        isOni_ = true;
+    }
 private:
     bool SameSquare(float x1, float z1, float x2, float z2) const;
 

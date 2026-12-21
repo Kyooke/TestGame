@@ -1,22 +1,26 @@
 #include "EscapePlayer.h"
 #include "Enemy.h"
-
-#include "EscapePlayer.h"
-#include "Enemy.h"
 #include <cmath>
+
+EscapePlayer::EscapePlayer(GameObject* parent)
+    : Player(parent)
+{
+}
 
 void EscapePlayer::Update()
 {
+    if (isOni_) return;
+
+    Player::Update();
+
     Enemy* enemy = GetEnemy();
+    if (enemy == nullptr) return;
 
-    if (enemy != nullptr && !isOni_)
+    XMFLOAT3 enemyPos = enemy->GetPosition();
+
+    if (SameSquare(transform_.position_.x, transform_.position_.z, enemyPos.x, enemyPos.z))
     {
-        XMFLOAT3 enemyPos = enemy->GetPosition();
-
-        if (SameSquare(transform_.position_.x, transform_.position_.z, enemyPos.x, enemyPos.z))
-        {
-            isOni_ = true;
-        }
+        isOni_ = true;
     }
 }
 

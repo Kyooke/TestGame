@@ -105,6 +105,7 @@
     <ClCompile Include="AStar.cpp" />
     <ClCompile Include="Cpu.cpp" />
     <ClCompile Include="EscapePlayer.cpp" />
+    <ClCompile Include="HunterPlayer.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Engine\BoxCollider.h">
@@ -193,6 +194,7 @@
     <ClInclude Include="BehaviorTree.h" />
     <ClInclude Include="Cpu.h" />
     <ClInclude Include="EscapePlayer.h" />
+    <ClInclude Include="HunterPlayer.h" />
   </ItemGroup>
   <ItemGroup>
     <FxCompile Include="Assets\Shader\Simple2D.hlsl">

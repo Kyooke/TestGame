@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "Cpu.h"
 #include "AStar.h"
@@ -8,6 +8,7 @@
 #include <vector>
 
 class Enemy;
+class EscapePlayer;
 
 class Ally : public Cpu
 {
@@ -19,8 +20,17 @@ public:
     void Draw() override;
     void Release() override;
 
+    void BecomeOni();
+    bool IsOni() const { return isOni_; }
+
+    void SetHuntTargets(const std::vector<Ally*>& allies, EscapePlayer* player)
+    {
+        huntAllies_ = allies;
+        huntPlayer_ = player;
+    }
+
     // 鬼の設定
-    void SetEnemy(Enemy* enemy)
+    void SetEnemy(GameObject* enemy)
     {
         if (pEnemy_ != enemy)
         {
@@ -32,9 +42,19 @@ public:
     }
 
 private:
+    bool isOni_ = false;
+    int hHunter_ = -1;
+    std::vector<Ally*> huntAllies_;
+    EscapePlayer* huntPlayer_ = nullptr;
+    GameObject* pHuntTarget_ = nullptr;
+    std::vector<Node> huntPath_;
+    std::size_t huntPathIndex_ = 0;
+    int huntRecalcTimer_ = 0;
+    void UpdateHunt();
+
     // 基本情報
     int hAlly_ = -1;
-    Enemy* pEnemy_ = nullptr;
+    GameObject* pEnemy_ = nullptr;
 
     // ビヘイビアツリーと行動処理
     std::unique_ptr<BehaviorTree> behaviorTree_;
@@ -97,7 +117,7 @@ private:
         const std::vector<Node>& allyPath,
         const std::vector<Node>& enemyPath,
         const XMFLOAT3& allyPos,
-        const XMFLOAT3& enemyPos) const;
+        const XMFLOAT3& enemyPos);
 
     // A*による逃走経路
     AStar astar_;
@@ -123,4 +143,6 @@ private:
     LookAroundPhase lookAroundPhase_ = LookAroundPhase::Right;
     float lookAroundStartAngle_ = 0.0f;
     float lookAroundTargetAngle_ = 0.0f;
+
+    GameObject* SelectHuntTarget();
 };

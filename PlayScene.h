@@ -1,14 +1,17 @@
-#pragma once
-#include "Engine\\GameObject.h"
+﻿#pragma once
+
+#include "Engine/GameObject.h"
+#include <vector>
 
 class Floor;
+class Wall;
 class Player;
 class Enemy;
-class Wall;
 class Ally;
+class EscapePlayer;
+class HunterPlayer;
 
-class PlayScene :
-    public GameObject
+class PlayScene : public GameObject
 {
 public:
     PlayScene(GameObject* parent);
@@ -19,10 +22,14 @@ public:
     void Release() override;
 
 private:
-	Floor* pFloor_;
-	Player* pPlayer_;
-    Enemy* pEnemy_;
-    Wall* pWall_;
-	Ally* pAlly_;
-};
+    Floor* pFloor_ = nullptr;
+    Wall* pWall_ = nullptr;
+    Player* pPlayer_ = nullptr;
+    EscapePlayer* pEscapePlayer_ = nullptr;
+    HunterPlayer* pHunterPlayer_ = nullptr;
+    Enemy* pEnemy_ = nullptr;
 
+    std::vector<Ally*> allies_;
+
+    static constexpr int ALLY_MAX = 10;
+};
